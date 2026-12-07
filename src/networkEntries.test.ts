@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import { makeField } from './types';
 import { freeEntryEditError } from './featureGate';
 import { categoriesForVault, ensureEntryCategories } from './categories';
-import { emptyNetwork, isNetworkEntry, makeNetworkEntry, networkDraft, parseWifiQr, validateNetwork, wifiQrPayload } from './networkEntries';
+import { emptyNetwork, isNetworkEntry, makeNetworkEntry, networkDraft, parseWifiQr, validateNetwork, wifiQrPayload, wifiConnectionError } from './networkEntries';
 import { normalizePreferences } from './preferences';
 
 describe('network entries and local WLAN QR',()=>{
@@ -41,6 +41,17 @@ describe('network entries and local WLAN QR',()=>{
   expect(networkDraft(lan).kind).toBe('lan');expect(freeEntryEditError(undefined,lan)).toBeNull();
   const v=ensureEntryCategories({version:1,entries:[w,lan]},w);
   expect(categoriesForVault(v).map(c=>[c.name,c.icon])).toEqual([['LAN','wifi'],['WLAN','wifi']]);
+ });
+ it('validates Android connection handoff without restricting ordinary saved entries',()=>{
+  const d={...emptyNetwork(),name:'QA',ssid:'QA',security:'WPA' as const,password:'synthetic-pass'};
+  expect(wifiConnectionError(d)).toBeNull();
+  expect(wifiConnectionError({...d,password:''})).toMatch(/WPA/);
+  expect(wifiConnectionError({...d,password:'a'.repeat(64)})).toMatch(/WPA/);
+  expect(wifiConnectionError({...d,security:'WEP'})).toMatch(/Einstellungen/);
+  expect(wifiConnectionError({...d,security:'unknown'})).toMatch(/Einstellungen/);
+  expect(wifiConnectionError({...d,security:'SAE'})).toBeNull();
+  expect(wifiConnectionError({...d,security:'nopass',password:''})).toBeNull();
+  expect(wifiConnectionError({...d,kind:'lan'})).toMatch(/Nur WLAN/);
  });
  it('automatic suggestions default off and persist only the opt-in flag',()=>{
   expect(normalizePreferences({}).wifiSuggestionsEnabled).toBe(false);

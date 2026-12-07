@@ -3,7 +3,8 @@ import {Check,Eye,EyeOff,Network,Plus,QrCode,ScanLine,Wifi,X} from 'lucide-react
 import type {VaultEntry} from './types';
 import {emptyNetwork,isNetworkEntry,makeNetworkEntry,networkDraft,parseWifiQr,validateNetwork,wifiQrPayload} from './networkEntries';
 import type {NetworkDraft,NetworkKind,WifiSecurity} from './networkEntries';
-import {currentWifi,supportsCurrentWifi} from './networkNative';
+import {currentWifi,supportsCurrentWifi,openWifiSettings,connectWifi} from './networkNative';
+import {wifiConnectionError} from './networkEntries';
 import VaultModal from './VaultModal';
 
 export default function NetworkPanel({entries,initial,prefill,autoDetect,onAutoDetectChange,onSave,onClose}:{
@@ -24,7 +25,7 @@ export default function NetworkPanel({entries,initial,prefill,autoDetect,onAutoD
  function takeWifi(ssid:string,security:WifiSecurity){
    const existing=entries.find(e=>isNetworkEntry(e)&&networkDraft(e).kind==='wifi'&&networkDraft(e).ssid===ssid);
    if(existing){open(existing);setNote('Dieses WLAN ist bereits gespeichert.');}
-   else{open();setDraft({...emptyNetwork(),ssid,name:ssid,security});setNote('SSID erkannt. Passwort manuell ergänzen oder QR-Code importieren.');}
+   else{open();setDraft({...emptyNetwork(),ssid,name:ssid,security});setNote('SSID erkannt. Android gibt das Passwort nicht direkt frei. Öffne WLAN-Einstellungen, teile das Netzwerk und importiere den QR-Code oder gib das angezeigte Passwort ein.');}
    setCandidate(null);
  }
  async function detect(){
@@ -33,6 +34,29 @@ export default function NetworkPanel({entries,initial,prefill,autoDetect,onAutoD
      const info=await currentWifi(true);if(!mounted.current)return;
      if(info.status==='ok'&&info.ssid)takeWifi(info.ssid,info.security??'unknown');
      else setError(info.status==='permission'?'Für die SSID benötigt Android eine Standortberechtigung. Alternativ WLAN manuell oder per QR-Code hinzufügen.':info.status==='disconnected'?'Kein WLAN verbunden.':'WLAN-Name nicht verfügbar. Prüfe Standortfreigabe und WLAN oder verwende den QR-Code.');
+   }finally{if(mounted.current)setBusy(false);}
+ }
+ async function systemSettings(){
+   if(busy)return;setBusy(true);setError('');setQr('');setVisible(false);
+   try{const opened=await openWifiSettings();if(!mounted.current)return;
+    if(!opened)setError('Android-WLAN-Einstellungen konnten nicht geöffnet werden.');
+    else setNote('In Android: WLAN auswählen → Teilen / QR-Code → ggf. Fingerabdruck bestätigen. QR-Code als Bild speichern oder das angezeigte Passwort merken. Dann hier importieren.');
+   }finally{if(mounted.current)setBusy(false);}
+ }
+ async function connect(){
+   if(busy)return;
+   setBusy(true);setError('');setNote('');setQr('');setVisible(false);
+   try{
+     const info=await currentWifi(false);if(!mounted.current)return;
+     if(info.status==='ok'&&info.ssid===draft.ssid){setNote('Dieses WLAN ist bereits verbunden.');return;}
+     const invalid=wifiConnectionError(draft);if(invalid){setError(invalid);return;}
+     const status=await connectWifi(draft);if(!mounted.current)return;
+     if(status==='saved')setNote('Android hat die WLAN-Daten übernommen und versucht, eine Verbindung herzustellen. Bei Bedarf WLAN-Einstellungen öffnen.');
+     else if(status==='exists')setNote('Das Netzwerk ist bereits in Android gespeichert. Wähle es in den WLAN-Einstellungen aus, falls es nicht verbunden ist.');
+     else if(status==='cancelled')setNote('Verbindung abgebrochen. Keine Änderung in Parola.');
+     else if(status==='unsupported')setError('Diese Android-Version oder der Sicherheitstyp unterstützt die direkte Übergabe nicht. Bitte WLAN-Einstellungen verwenden.');
+     else if(status==='unconfirmed')setNote('Android hat den Status nicht bestätigt. Bitte Verbindung in den WLAN-Einstellungen prüfen.');
+     else setError('Android konnte die WLAN-Daten nicht übernehmen. Prüfe Passwort und Sicherheit oder nutze die WLAN-Einstellungen.');
    }finally{if(mounted.current)setBusy(false);}
  }
  function acceptQr(text:string){
@@ -92,6 +116,10 @@ export default function NetworkPanel({entries,initial,prefill,autoDetect,onAutoD
      <button className="secondary-btn" type="button" onClick={()=>open(undefined,'lan')}><Network size={18}/> LAN / Netzwerk hinzufügen</button>
     </>}
     {supportsCurrentWifi()&&(!editing||draft.kind==='wifi')&&<><p className="settings-note">Nur auf Wunsch: Android verlangt für den WLAN-Namen ggf. die genaue Standortberechtigung. Parola erfasst keine Standortkoordinaten.</p><button type="button" className="secondary-btn" disabled={busy} onClick={()=>void detect()}><Wifi size={18}/> Aktuelles WLAN übernehmen</button></>}
+    {supportsCurrentWifi()&&(!editing||draft.kind==='wifi')&&<>
+     <button type="button" className="secondary-btn" disabled={busy} onClick={()=>void systemSettings()}><Wifi size={18}/> WLAN-Einstellungen öffnen / Passwort übernehmen</button>
+     <p className="settings-note">WLAN in Android teilen und ggf. per Fingerabdruck freigeben. Parola kann den freigegebenen QR-Code als Bild importieren. Falls Android einen Screenshot blockiert, Passwort manuell eingeben. Wenn der Tresor zwischenzeitlich sperrt, nach dem Entsperren erneut den Netzwerkbereich öffnen.</p>
+    </>}
     {(!editing||draft.kind==='wifi')&&<>
      <label className="import-drop"><ScanLine size={18}/> WLAN-QR-Code aus Bild importieren<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} aria-label="WLAN-QR-Bild auswählen" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void scan(file);}}/><small>WLAN in Android-Einstellungen teilen, QR-Code als Screenshot oder Bild auswählen.</small></label>
      <label>WLAN-QR-Text (optional)<input type="password" autoComplete="off" spellCheck={false} value={qrText} disabled={busy} placeholder="WIFI:..." onChange={e=>setQrText(e.target.value)}/></label>
@@ -108,6 +136,7 @@ export default function NetworkPanel({entries,initial,prefill,autoDetect,onAutoD
      {draft.kind==='lan'&&<label>Benutzername<input value={draft.username} disabled={busy} autoComplete="off" onChange={e=>update('username',e.target.value)}/></label>}
      {(draft.kind==='lan'||draft.security!=='nopass')&&<label>{draft.kind==='wifi'?'WLAN-Passwort':'Passwort'}<div className="field-with-actions"><input type={visible?'text':'password'} autoComplete="new-password" spellCheck={false} value={draft.password} disabled={busy} onChange={e=>update('password',e.target.value)}/><button type="button" className="field-action" aria-label="Passwort anzeigen oder verbergen" onClick={()=>setVisible(v=>!v)}>{visible?<EyeOff size={19}/>:<Eye size={19}/>}</button></div></label>}
      <label>Router / IP / Netzwerkadresse (optional)<input value={draft.router} disabled={busy} placeholder="192.168.178.1" onChange={e=>update('router',e.target.value)}/></label>
+     {draft.kind==='wifi'&&supportsCurrentWifi()&&<><button type="button" className="primary-btn" disabled={busy} onClick={()=>void connect()}><Wifi size={18}/> Mit diesem WLAN verbinden</button><p className="settings-note">Android fragt nach Bestätigung. Ist das WLAN in Reichweite, versucht Android die Verbindung. Keine automatische Speicherung in Parola.</p></>}
      {draft.kind==='wifi'&&<><button type="button" className="secondary-btn" disabled={busy} onClick={()=>void showQr()}><QrCode size={18}/> {qr?'QR-Code verbergen':'WLAN-QR-Code anzeigen'}</button>{qr&&<div className="network-qr"><p>Dieser Code enthält dein WLAN-Passwort. Nur vertrauenswürdigen Personen zeigen.</p><img src={qr} alt="WLAN-Zugangs-QR-Code" width={320} height={320}/></div>}</>}
      <div className="sheet-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={()=>{setEditing(false);setSelected(undefined);setDraft(emptyNetwork());setQr('');setQrText('');setError('');setNote('');}}>Zur Übersicht</button><button type="button" className="primary-btn" disabled={busy} onClick={()=>void save()}><Check size={18}/> Sicher speichern</button></div>
     </>}

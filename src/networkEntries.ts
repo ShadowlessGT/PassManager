@@ -50,6 +50,16 @@ export function basicNetworkField(entry: VaultEntry, f: EntryField): boolean {
   if(f.label==='WLAN verborgen')return draft.kind==='wifi'&&['Ja','Nein'].includes(f.value);
   return f.label==='Router / Adresse';
 }
+/** Android's saved-network API accepts personal WPA2/WPA3 and open networks.
+ * A 64-digit raw PSK or WEP key can be stored but not passed as a passphrase. */
+export function wifiConnectionError(d:NetworkDraft):string|null {
+ const invalid=validateNetwork(d);if(invalid)return invalid;
+ if(d.kind!=='wifi')return 'Nur WLAN kann verbunden werden.';
+ if(d.security==='unknown'||d.security==='WEP')return 'Diesen Sicherheitstyp bitte in den Android-WLAN-Einstellungen verbinden.';
+ if(d.security==='WPA'&&(!/^[\x20-\x7e]{8,63}$/u.test(d.password)))return 'WPA benötigt eine Passphrase mit 8–63 ASCII-Zeichen. Alternativ Android-WLAN-Einstellungen nutzen.';
+ if(d.security==='SAE'&&(!/^[\x20-\x7e]{1,63}$/u.test(d.password)))return 'WPA3 benötigt eine gültige Passphrase. Alternativ Android-WLAN-Einstellungen nutzen.';
+ return null;
+}
 const escapeWifi=(s:string)=>s.replace(/[\\;,":]/g,'\\$&');
 export function wifiQrPayload(d: NetworkDraft): string {
   const error=validateNetwork(d);if(error)throw Error(error);
