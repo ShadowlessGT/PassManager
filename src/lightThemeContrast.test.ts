@@ -23,7 +23,7 @@ describe('light theme contrast regression guards', () => {
 
   it('repairs import controls and other security widgets in light mode', () => {
     expect(css).toContain('html[data-theme="light"] .legacy-db-import');
-    expect(css).toContain('html[data-theme="light"] .import-source');
+    expect(css).toContain('html[data-theme="light"] .import-source-picker select');
     expect(css).toContain('html[data-theme="light"] .security-danger-options select');
     expect(css).toContain('html[data-theme="light"] .security-bar-col');
   });

@@ -62,6 +62,31 @@ export default function ImportPanel({ existing, onClose, onImport }: Props) {
     onClose();
   }
 
+  async function changeSource(name: string) {
+    if (busy || name === selectedSource) return;
+    if (sourceSession.current) {
+      setBusy(true);
+      try {
+        await finishPasswordSafeImport();
+        sourceSession.current = null;
+      } catch {
+        setError('Die vorherige Import-Sitzung konnte nicht geschlossen werden. Bitte versuche es erneut.');
+        return;
+      } finally { setBusy(false); }
+    }
+    setSelectedSource(name);
+    setSourceMaster('');
+    setPreview(null);
+    setError('');
+    setSourceWarnings([]);
+    setAllowPartial(false);
+    setImageRefs({});
+    setImageCount(0);
+    setCategoryCount(0);
+    setHistoryCount(0);
+    setCategoryColors([]);
+  }
+
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
     event.target.value = '';
@@ -162,13 +187,13 @@ export default function ImportPanel({ existing, onClose, onImport }: Props) {
     <section className="sheet import-sheet" role="dialog" aria-modal="true" aria-label="Passwörter importieren">
       <header className="sheet-header"><FileSpreadsheet size={22}/><h2>Passwörter importieren</h2><button className="icon-btn" onClick={closeImport} disabled={busy} aria-label="Schließen"><X size={20}/></button></header>
       <div className="editor-form">
-        <div className="import-source-grid" role="group" aria-label="Passwortmanager auswählen">
-          {IMPORT_SOURCES.map(([name]) =>
-            <button key={name} type="button" aria-pressed={selectedSource === name}
-              className={selectedSource === name ? 'import-source active' : 'import-source'}
-              onClick={() => setSelectedSource(name)}>{name}</button>
-          )}
-        </div>
+        <label className="import-source-picker">
+          Passwortmanager / Importquelle auswählen
+          <select value={selectedSource} disabled={busy}
+            onChange={event => void changeSource(event.target.value)}>
+            {IMPORT_SOURCES.map(([name]) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
         <p className="settings-note"><strong>{selectedSource}:</strong> {IMPORT_SOURCES.find(([name]) => name === selectedSource)?.[1]}</p>
         <div className="info-panel"><ShieldCheck size={22}/><p>Die Datei wird ausschließlich lokal eingelesen. Klartextdateien werden nicht an Firebase oder einen Server übertragen. Bestätigte Einträge werden mit deinem Master-Schlüssel verschlüsselt gespeichert.</p></div>
         {selectedSource === 'Password Safe' && <div className="legacy-db-import">

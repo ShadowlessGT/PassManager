@@ -60,16 +60,11 @@ html[data-theme="light"] .legacy-db-import input::placeholder {
 }
 
 /* Also cover the related import cards, category choices and security widgets. */
-html[data-theme="light"] .import-source {
+html[data-theme="light"] .import-source-picker select {
+  color-scheme: light;
   background: #f2f7ff;
-  color: #244465;
-  border-color: #b8cee7;
-}
-html[data-theme="light"] :is(.import-source.active, .import-source[aria-pressed="true"]) {
-  background: #dcecff;
   color: #163f78;
   border-color: #3479cf;
-  box-shadow: inset 0 0 0 1px #3479cf;
 }
 html[data-theme="light"] .import-drop small { color: #4d6685; }
 html[data-theme="light"] .security-bar-col { color: #355574; }

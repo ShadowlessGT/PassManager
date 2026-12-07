@@ -1,32 +1,32 @@
 
 /* Migration and security settings - compact layouts for phones */
-.import-source-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 4px;
-  margin-bottom: 8px;
+/* Keep the import controls in one scrollable form. Grid tracks must not shrink
+   below their content, even with a small viewport or an open keyboard. */
+.import-sheet .editor-form {
+  min-height: 0;
+  min-width: 0;
+  grid-auto-rows: max-content;
+  overscroll-behavior: contain;
 }
-.import-source {
-  border: 1px solid #304769;
-  border-radius: 11px;
+.import-sheet .import-source-picker { min-width: 0; }
+.import-source-picker select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid #64abff;
+  border-radius: 12px;
   background: #172c4b;
-  color: #dce8fc;
-  padding: 12px 9px;
-  min-height: 47px;
+  color: #eff6ff;
   font: inherit;
-  text-align: left;
+  font-size: 15px;
   cursor: pointer;
-  overflow-wrap: anywhere;
+  color-scheme: dark;
 }
-.import-source.active,
-.import-source[aria-pressed="true"] {
-  border-color: #64abff;
-  background: #204577;
-  box-shadow: inset 0 0 0 1px #4d90dc;
-}
+.import-source-picker select:focus-visible { outline: 2px solid #64abff; outline-offset: 2px; }
+.import-sheet .sheet-actions { flex-wrap: wrap; }
+.import-sheet .sheet-actions > button { flex: 1 1 auto; min-width: 0; }
 .settings-row {
   flex-wrap: wrap;
 }
@@ -61,7 +61,6 @@
   border: 1px solid #4b6587;
 }
 @media (max-width: 390px) {
-  .import-source-grid { grid-template-columns: 1fr 1fr; }
   .settings-row > div { flex-basis: 170px; }
 }
 
