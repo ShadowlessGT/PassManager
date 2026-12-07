@@ -62,7 +62,7 @@ export type VaultCategory = {
 };
 // Category registry is optional to preserve full compatibility with existing vaults.
 // A category never has credentials of its own.
-export type VaultData = { version: 1; entries: VaultEntry[]; categories?: VaultCategory[] };
+export type VaultData = { version: 1; entries: VaultEntry[]; categories?: VaultCategory[]; backupSettings?: import('./backupSettings').PortableSettings; backupWithoutImages?: true };
 export const newVault = (): VaultData => ({ version: 1, entries: [] });
 
 export const makeField = (label: string, kind: FieldKind = 'text', value = ''): EntryField => ({

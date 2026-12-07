@@ -11,7 +11,7 @@ type Props = {
   existing: VaultEntry[];
   onClose: () => void;
   onExport: (format: 'encrypted' | 'csv' | 'xlsx') => Promise<void>;
-  onImportVault: (vault: VaultData) => Promise<void>;
+  onImportVault: (vault: VaultData, restorePrefs?:boolean) => Promise<void>;
 };
 
 export default function BackupPanel({ existing, onClose, onExport, onImportVault }: Props) {
@@ -19,6 +19,7 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
   const [password, setPassword] = useState('');
   const [preview, setPreview] = useState<VaultData | null>(null);
   const [skipExisting, setSkipExisting] = useState(true);
+  const [restorePrefs,setRestorePrefs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -26,7 +27,7 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
   async function readBackup(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    setEnvelope(null); setPreview(null); setPassword(''); setError(''); setNotice('');
+    setEnvelope(null); setPreview(null); setPassword(''); setError(''); setNotice(''); setRestorePrefs(false);
     if (!file) return;
     if (file.size > 30_000_000) { setError('Backup-Datei zu groß (maximal 30 MB).'); return; }
     setBusy(true);
@@ -56,10 +57,10 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
   const incoming = preview ? (skipExisting ? deduplicated!.fresh : preview.entries) : [];
 
   async function importNow() {
-    if (!preview || !incoming.length) return;
+    if (!preview || (!incoming.length&&!preview.categories?.length&&!(restorePrefs&&preview.backupSettings))) return;
     setBusy(true); setError('');
     try {
-      await onImportVault({ ...preview, entries: incoming });
+      await onImportVault({ ...preview, entries: incoming },restorePrefs);
       setPreview(null); setEnvelope(null); setPassword('');
       onClose();
     } catch (e) {
@@ -86,7 +87,7 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
       </header>
       <div className="editor-form">
         <div className="info-panel"><ShieldCheck size={21}/>
-          <p>Empfohlen: Das <strong>.parola-Backup</strong> enthält den vollständigen verschlüsselten Tresor, inklusive Kategorien und Bildern. Es kann nur mit dem Master-Passwort der Sicherung entschlüsselt werden.</p>
+          <p>Empfohlen: Das <strong>.parola-Backup</strong> enthält den vollständigen verschlüsselten Tresor, inklusive Kategorien, Bildern und übertragbaren Einstellungen. Es kann nur mit dem Master-Passwort der Sicherung entschlüsselt werden.</p>
         </div>
         <div className="cloud-buttons">
           <button className="primary-btn" type="button" disabled={busy} onClick={() => void exportNow('encrypted')}>
@@ -123,8 +124,9 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
               <span>Passwörter verborgen</span>
             </div>)}
           </div>
+          {preview.backupSettings&&<label className="check-line"><input type="checkbox" checked={restorePrefs} onChange={e=>setRestorePrefs(e.target.checked)}/> Übertragbare Einstellungen übernehmen</label>}
           <p className="settings-note">Import ergänzt den aktuellen Tresor. Er überschreibt keine bestehenden Einträge und lädt nichts in die Cloud hoch.</p>
-          <button className="primary-btn" type="button" disabled={busy || !incoming.length} onClick={() => void importNow()}>
+          <button className="primary-btn" type="button" disabled={busy || (!incoming.length&&!preview.categories?.length&&!(restorePrefs&&preview.backupSettings))} onClick={() => void importNow()}>
             <ArrowDownToLine size={17}/> {incoming.length} Einträge importieren
           </button>
         </>}

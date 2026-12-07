@@ -19,7 +19,9 @@ import { saveUserExport, saveUserBinaryExport } from './fileExport';
 import { exportVaultXlsx } from './xlsxExport';
 import { failedUnlocks, registerFailedUnlock, resetFailedUnlocks, shouldSelfDestruct } from './securityAttempts';
 import LicensePanel from './LicensePanel';
-import { lookupLicense } from './license';
+import { lookupLicense, cachedLicense, clearLicenseCache } from './license';
+import type { LicenseStatus } from './license';
+import { backupData, applyBackupSettings, preserveLocalImages, cloudFailure } from './backupSettings';
 import { checkPlayLicenseServer } from './playBilling';
 import { freeEntryEditError } from './featureGate';
 import InsightsPanel from './InsightsPanel';
@@ -71,19 +73,20 @@ import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
 import { readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, clearLocalVault } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
-import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
+import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
 
-type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'archive';
+type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
 const NAV: { id: Tab; label: string; icon: typeof KeyRound }[] = [
   { id: 'vault', label: 'Tresor', icon: KeyRound },
   { id: 'favorites', label: 'Favoriten', icon: Star },
   { id: 'categories', label: 'Kategorien', icon: Folder },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
-  { id: 'settings', label: 'Einstellungen', icon: Settings2 }
+  { id: 'settings', label: 'Einstellungen', icon: Settings2 },
+  { id: 'account', label: 'Konto', icon: UserRound }
 ];
 
-const NAV_TEXT = { vault: 'nav.vault', favorites: 'nav.favorites', categories: 'nav.categories', people: 'vault.my', insights: 'nav.insights', settings: 'nav.settings', archive: 'nav.settings' } as const;
+const NAV_TEXT = { vault: 'nav.vault', favorites: 'nav.favorites', categories: 'nav.categories', people: 'vault.my', insights: 'nav.insights', settings: 'nav.settings', account: 'nav.account', archive: 'nav.settings' } as const;
 const generatePassword = generateStrongPassword;
 
 function safeUrl(value: string): string | null {
@@ -120,9 +123,13 @@ type EditorProps = {
   onClose: () => void;
   onSave: (entry: VaultEntry) => Promise<void>;
   onCreateCategory: (name: string) => Promise<string>;
+  onAccount: () => void;
+  accountUid: string|null;
+  licenseGrant?: LicenseStatus;
+  licenseChecking: boolean;
 };
 
-function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave, onCreateCategory }: EditorProps) {
+function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave, onCreateCategory, onAccount, accountUid, licenseGrant, licenseChecking }: EditorProps) {
   const t = useTranslate();
   const [draft, setDraft] = useState<VaultEntry>({ ...entry, images: [...entry.images], categories: [...entry.categories], fields: (entry.fields ?? []).map(field => ({...field})) });
   const [tagsText,setTagsText] = useState((entry.tags??[]).join(', '));
@@ -343,7 +350,7 @@ function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave
                 onClick={() => setShowImageUpgrade(false)}><X size={18}/></button>
             </div>
             <p>Mit Parola Ultra kannst du Bilder direkt zu diesem Eintrag hinzufügen. Bereits vorhandene Bilder bleiben erhalten.</p>
-            <LicensePanel purchaseOnly/>
+            <LicensePanel purchaseOnly onAccount={()=>{if(window.confirm('Zum Konto wechseln? Nicht gespeicherte Änderungen gehen verloren.'))onAccount();}} accountUid={accountUid} grant={licenseGrant} checking={licenseChecking}/>
           </section>
         </div>}
       </section>
@@ -379,12 +386,21 @@ export default function App() {
   const [showExtraDetails, setShowExtraDetails] = useState(false);
   const [notice, setNotice] = useState('');
   const [cloudUser, setCloudUser] = useState<string | null>(cloudEmail());
+  const [cloudAccountUid,setCloudAccountUid] = useState<string|null>(cloudUid());
+  const [cloudAuthReady,setCloudAuthReady] = useState(!cloudConfigured);
+  const [licenseState,setLicenseState] = useState<{uid:string;grant:LicenseStatus}|null>(null);
+  const [licenseChecking,setLicenseChecking] = useState(true);
+  const [backupTarget,setBackupTarget] = useState<'cloud'|'local'|'drive'|'onedrive'>('cloud');
+  const [backupFormat,setBackupFormat] = useState<'encrypted'|'csv'|'xlsx'>('encrypted');
+  const [restoreSettings,setRestoreSettings] = useState(true);
   const [cloudLoginEmail, setCloudLoginEmail] = useState('');
   const [cloudLoginPassword, setCloudLoginPassword] = useState('');
   const [cloudDeletePassword, setCloudDeletePassword] = useState('');
-  const [ultra, setUltra] = useState(false);
+  const ultra=!!cloudAccountUid&&licenseState?.uid===cloudAccountUid&&licenseState.grant.active===true&&(licenseState.grant.expiresAt===null||licenseState.grant.expiresAt>Date.now());
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudError, setCloudError] = useState('');
+  const [cloudErrorSection,setCloudErrorSection] = useState<'account'|'backup'|'delete'>('account');
+  const restoreOwner=useRef<string|null>(null);
   const [restoreCandidate, setRestoreCandidate] = useState<EncryptedEnvelope | null>(null);
   const [restorePassword, setRestorePassword] = useState('');
   const [previousBackupAvailable, setPreviousBackupAvailable] = useState(false);
@@ -418,6 +434,7 @@ export default function App() {
   selectedIdRef.current = selectedId;
 
   useEffect(() => { savePreferences(preferences); }, [preferences]);
+  useEffect(()=>{window.scrollTo(0,0);},[tab]);
   const vaultUnlocked=Boolean(data);
   useEffect(()=>{
     if(!vaultUnlocked||!preferences.wifiSuggestionsEnabled||!supportsCurrentWifi()){
@@ -483,29 +500,43 @@ export default function App() {
     return () => window.removeEventListener('languagechange', synchronize);
   }, [preferences.language]);
   useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      if (!cloudUser) { setUltra(false); return; }
-      void lookupLicense().then(grant => { if (active) setUltra(grant.active); })
-        .catch(() => { if (active) setUltra(false); });
+    let active=true;
+    let sequence=0;
+    const uid=cloudAccountUid;
+    if(!uid){setLicenseState(null);setLicenseChecking(!cloudAuthReady);return;}
+    setLicenseChecking(true);
+    const refresh=async()=>{
+      const current=++sequence;
+      const accept=()=>active&&current===sequence&&cloudUid()===uid;
+      const cached=await cachedLicense(uid);
+      if(accept()&&cached)setLicenseState({uid,grant:cached});
+      try{
+        const grant=await lookupLicense();
+        if(accept())setLicenseState({uid,grant});
+      }catch{
+        if(accept())setLicenseState(null);
+      }finally{if(accept())setLicenseChecking(false);}
     };
-    setUltra(false);
-    refresh();
-    window.addEventListener('parola-license-changed', refresh);
-    return () => { active = false; window.removeEventListener('parola-license-changed', refresh); };
-  }, [cloudUser]);
+    void refresh();
+    const foreground=()=>{if(!document.hidden)void refresh();};
+    window.addEventListener('parola-license-changed',refresh);
+    window.addEventListener('online',refresh);
+    document.addEventListener('visibilitychange',foreground);
+    const timer=window.setInterval(refresh,60000);
+    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('parola-license-changed',refresh);window.removeEventListener('online',refresh);document.removeEventListener('visibilitychange',foreground);};
+  }, [cloudAccountUid,cloudAuthReady]);
   // Revalidate server-linked Play grants when the Firebase account changes.
   // Network outages never create an Ultra grant or erase a previously saved grant.
   useEffect(() => {
-    if (!cloudUser) return;
+    if (!cloudAccountUid) return;
     let active = true;
     void lookupLicense().then(async license => {
-      if (active && license.source === 'google_play') {
+      if (active && cloudUid()===cloudAccountUid && !license.cached && license.source === 'google_play') {
         await checkPlayLicenseServer();
       }
     }).catch(() => { /* offline: retain the last server-saved state */ });
     return () => { active = false; };
-  }, [cloudUser]);
+  }, [cloudAccountUid]);
 
   useEffect(() => {
     // Follow Android's theme dynamically while no manual override is selected.
@@ -519,7 +550,7 @@ export default function App() {
     applyResolvedAppearance(resolveAppearance(preferences.appearance, systemDark));
   }, [preferences.appearance, systemDark]);
   useEffect(() => {
-    if (preferences.mode === 'simple' && !['vault','categories','settings','archive','insights'].includes(tab)) {
+    if (preferences.mode === 'simple' && !['vault','categories','settings','account','archive','insights'].includes(tab)) {
       setTab('vault'); setPersonFilter(null); setCategoryFilter(null);
     }
   }, [preferences.mode,tab]);
@@ -531,7 +562,7 @@ export default function App() {
       .finally(() => setLoading(false));
     void deviceUnlockSupported().then(setDeviceSupported).catch(() => setDeviceSupported(false));
     void biometricIsEnabled().then(setDeviceEnabled).catch(() => setDeviceEnabled(false));
-    return onCloudEmailChange(setCloudUser);
+    return onCloudEmailChange((email,uid)=>{if(restoreOwner.current&&restoreOwner.current!==uid){restoreOwner.current=null;setRestoreCandidate(null);setRestorePassword('');}setCloudUser(email);setCloudAccountUid(uid);setCloudAuthReady(true);});
   }, []);
 
   useEffect(() => {
@@ -564,7 +595,7 @@ export default function App() {
     hiddenSince.current = null;
     setKey(null); setData(null); setSalt(''); setMaster(''); setConfirm('');
     setShowRecommend(false); setShowOCR(false); setShowQuickAdd(false); setNetworkPanel(null); setWifiCandidate(null); setWifiPrefill(null); ignoredWifi.current=null;
-    setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false);
+    setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false); setCloudLoginPassword(''); setCloudDeletePassword(''); setRestoreCandidate(null); setRestorePassword(''); restoreOwner.current=null;
     setPreviewImage(null); setSelectedId(null); setEditing(null); setReveal([]); setShowExtraDetails(false); setTab('vault');
     setCategoryFilter(null); setPersonFilter(null); setQuery('');
   }
@@ -856,8 +887,7 @@ export default function App() {
     const latest = dataRef.current;
     if (!latest) throw new Error('Der Tresor wurde inzwischen gesperrt.');
     if (format === 'encrypted') {
-      const encrypted = await readLocalVault();
-      if (!encrypted) throw new Error('Keine verschlüsselte Sicherung vorhanden.');
+      const encrypted = await encryptVault(backupData(latest,preferences,true),key,salt);
       await saveUserExport(newBackupFilename('parola'), 'application/json', exportEncryptedBackup(encrypted));
       setNotice('Verschlüsseltes Parola-Backup exportiert');
     } else if (format === 'xlsx') {
@@ -916,7 +946,7 @@ export default function App() {
     }catch(error){setNotice(error instanceof Error?error.message:'Wiederherstellung fehlgeschlagen.');}
     finally{setSnapshotBusy(false);}
   }
-  async function importEncryptedVault(incoming: VaultData) {
+  async function importEncryptedVault(incoming: VaultData,restorePrefs=false) {
     let imported = 0;
     await mutateVault(current => {
       const { fresh } = skipDuplicates(current.entries, incoming.entries);
@@ -956,7 +986,8 @@ export default function App() {
       for (const entry of cloned) merged = ensureEntryCategories(merged, entry);
       return merged;
     });
-    setNotice(imported + ' Einträge aus verschlüsseltem Backup importiert');
+    if(restorePrefs&&incoming.backupSettings)setPreferences(p=>applyBackupSettings(p,incoming.backupSettings));
+    setNotice(imported + ' Einträge aus verschlüsseltem Backup importiert'+(restorePrefs&&incoming.backupSettings?' · Einstellungen übernommen':''));
   }
 
   async function changeMasterPassword(previous: string, next: string) {
@@ -994,17 +1025,17 @@ export default function App() {
   }
 
   async function signIntoCloud(create: boolean) {
-    setCloudBusy(true); setCloudError('');
+    if(cloudBusy)return; setCloudErrorSection('account'); setCloudBusy(true); setCloudError('');
     try {
       await cloudSignIn(cloudLoginEmail.trim(), cloudLoginPassword, create);
       setCloudLoginPassword(''); setCloudUser(cloudEmail());
-      setNotice('Firebase-Konto verbunden');
+      setNotice('Parola-Konto verbunden');
     } catch { setCloudError('Anmeldung fehlgeschlagen. E-Mail und Passwort prüfen.'); }
     finally { setCloudBusy(false); }
   }
 
   async function signIntoCloudGoogle() {
-    setCloudBusy(true); setCloudError('');
+    if(cloudBusy)return; setCloudErrorSection('account'); setCloudBusy(true); setCloudError('');
     try {
       await cloudSignInWithGoogle();
       setCloudLoginPassword('');
@@ -1020,9 +1051,10 @@ export default function App() {
   async function deleteFirebaseAccount() {
     if (!cloudUser || cloudBusy || (!cloudDeletePassword && !cloudHasGoogleProvider())) return;
     if (window.prompt('Zur endgültigen Löschung deines Firebase-Kontos und aller Cloud-Daten LÖSCHEN eingeben:') !== 'LÖSCHEN') return;
-    setCloudBusy(true); setCloudError('');
+    setCloudErrorSection('delete'); setCloudBusy(true); setCloudError('');
     try {
       await cloudDeleteAccount(cloudDeletePassword);
+      await clearLicenseCache();
       setCloudUser(null);
       setCloudDeletePassword('');
       setNotice('Firebase-Konto und Cloud-Daten gelöscht. Dein lokaler Tresor bleibt erhalten.');
@@ -1035,35 +1067,41 @@ export default function App() {
   }
 
   async function uploadCloud() {
-    setCloudBusy(true); setCloudError('');
+    if(cloudBusy)return; setCloudErrorSection('backup'); setCloudBusy(true); setCloudError('');
     try {
       await writes.current;
-      const stored = await readLocalVault();
-      if (!stored) throw new Error('Kein lokaler Tresor.');
-      const previous = await cloudDownload();
-      if (previous && previous.ciphertext === stored.ciphertext) {
-        setNotice('Die Cloud-Sicherung ist bereits aktuell.');
-        return;
+      const latest=dataRef.current, uid=cloudUid();
+      if(!latest||!key||!uid)throw new Error('Kein lokaler Tresor oder Konto.');
+      const payload=backupData(latest,preferences,false);
+      const stored=await encryptVault(payload,key,salt);
+      if(stored.ciphertext.length>=900000)throw new Error('CLOUD_TOO_LARGE');
+      const previous=await cloudDownload(uid);
+      if(previous){
+        try {
+          const old=await decryptVault(previous,key);
+          if(JSON.stringify(old)===JSON.stringify(payload)){setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;}
+        }catch{/* Different master password or earlier backup; never silently overwrite. */}
+        if(!window.confirm('Vorhandene Cloud-Sicherung durch diesen Tresor ohne Bilder ersetzen? Ältere Cloud-Bilder und Änderungen anderer Geräte werden dabei nicht übernommen. Bitte wichtige Bilder zuvor als vollständige .parola-Datei sichern.'))return;
       }
-      if (previous && !window.confirm('Eine andere Cloud-Sicherung existiert. Durch deinen aktuellen Tresor ersetzen? Nicht synchronisierte Änderungen anderer Geräte könnten verloren gehen.')) return;
-      await cloudUpload(stored, vaultRevision(previous));
+      if(!dataRef.current||cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+      await cloudUpload(stored,vaultRevision(previous),uid);
       setNotice('Deine verschlüsselte Sicherung wurde gespeichert.');
     } catch (error) {
-      setCloudError(error instanceof Error && error.message.includes('CLOUD_CONFLICT')
-        ? 'Die Sicherung wurde von einem anderen Gerät geändert. Bitte erneut prüfen.'
-        : 'Sicherung fehlgeschlagen. Verbindung, Anmeldung und Cloud-Berechtigung prüfen.');
+      setCloudError(cloudFailure(error,'upload'));
     } finally { setCloudBusy(false); }
   }
 
   async function downloadCloud() {
-    setCloudBusy(true); setCloudError('');
+    if(cloudBusy)return; setCloudErrorSection('backup'); setCloudBusy(true); setCloudError('');
     try {
-      const remote = await cloudDownload();
+      const uid=cloudUid();if(!uid)throw new Error('ACCOUNT_CHANGED');
+      const remote = await cloudDownload(uid);
       if (!remote) { setCloudError('Für dein Konto gibt es noch keine Cloud-Sicherung.'); return; }
-      setRestorePassword('');
+      if(!dataRef.current||cloudUid()!==uid)return;
+      restoreOwner.current=uid;setRestorePassword(''); setRestoreSettings(true);
       setRestoreCandidate(remote);
-    } catch {
-      setCloudError('Cloud-Sicherung konnte nicht geladen werden. Bitte Verbindung prüfen.');
+    } catch(error) {
+      setCloudError(cloudFailure(error,'download'));
     } finally { setCloudBusy(false); }
   }
 
@@ -1072,11 +1110,21 @@ export default function App() {
     if (!restoreCandidate || cloudBusy) return;
     setCloudBusy(true); setCloudError('');
     try {
-      await verifyCloudVault(restoreCandidate, restorePassword);
+      const uid=cloudUid();
+      if(!uid||restoreOwner.current!==uid)throw new Error('Konto wurde gewechselt. Bitte Sicherung erneut laden.');
+      const verified=validateImportedVault(await verifyCloudVault(restoreCandidate,restorePassword));
       await writes.current;
+      const latest=dataRef.current;
+      if(!latest||!uid||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
+      const merged=preserveLocalImages(verified,latest);
+      const remoteKey=await deriveVaultKey(restorePassword,restoreCandidate.salt);
+      const replacement=await encryptVault(merged,remoteKey,restoreCandidate.salt);
+      if(!dataRef.current||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
       await disableDeviceUnlock();
       setDeviceEnabled(false);
-      await replaceVaultWithVerifiedCloudCopy(restoreCandidate);
+      if(!dataRef.current||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
+      await replaceVaultWithVerifiedCloudCopy(replacement);
+      if(restoreSettings&&verified.backupSettings)setPreferences(p=>applyBackupSettings(p,verified.backupSettings));
       setPreviousBackupAvailable(true);
       setRestoreCandidate(null); setRestorePassword('');
       lockVault(); setHasVault(true);
@@ -1087,6 +1135,7 @@ export default function App() {
   }
 
   async function undoCloudRestore() {
+    setCloudErrorSection('backup');
     if (!window.confirm('Den vorherigen lokalen Tresor zurückholen? Der aktuelle Stand bleibt verschlüsselt als Rückfallkopie erhalten.')) return;
     setCloudBusy(true); setCloudError('');
     try {
@@ -1195,7 +1244,7 @@ export default function App() {
         <main>
           <div className="section-head">
             <div><p className="eyebrow">{simple ? 'MEINE PASSWÖRTER' : 'ÜBERSICHT'}</p><h1>{categoryFilter || personFilter || sectionTitle}</h1>
-              <p className="section-subtitle">{tab === 'settings' ? (simple ? 'So funktioniert dein Tresor' : 'Sicherheit und Synchronisierung verwalten') : simple
+              <p className="section-subtitle">{tab === 'account' ? 'Anmeldung, Ultra und Sicherungen an einem Ort.' : tab === 'settings' ? (simple ? 'So funktioniert dein Tresor' : 'Sicherheit und Darstellung verwalten') : simple
                 ? (tab === 'categories' ? 'Finde deine Zugänge in übersichtlichen Ordnern.' : entries.length + ' ' + (entries.length === 1 ? 'gespeicherter Zugang' : 'gespeicherte Zugänge'))
                 : entries.length + ' ' + (entries.length === 1 ? 'Eintrag' : 'Einträge') + ' sicher verwahrt'}</p>
             </div>
@@ -1296,6 +1345,55 @@ export default function App() {
             </div>
           </>}
 
+          {tab === 'account' && <div className="settings-layout account-layout">
+            <section className="settings-card account-identity">
+              <div className="settings-heading"><span className="settings-icon"><UserRound size={23}/></span><div><h2>Mein Parola-Konto</h2><p>Ein Konto für Ultra, Geschenkcodes und Cloud-Sicherungen.</p></div></div>
+              {!cloudConfigured ? <p className="settings-note">Kontofunktionen sind in dieser Version nicht verfügbar.</p> : !cloudAuthReady ? <p className="settings-note" role="status">Gespeicherte Anmeldung wird wiederhergestellt …</p> : cloudAccountUid ? <>
+                <div className="account-profile"><div className="account-profile-avatar"><UserRound size={25}/></div><div><strong>{cloudUser||'Angemeldet'}</strong><small>{ultra?'Parola Ultra aktiv':licenseChecking?'Lizenz wird geprüft …':licenseState?.uid===cloudAccountUid?'Parola Free':'Lizenzstatus derzeit nicht verfügbar'}</small>{licenseState?.grant.cached&&ultra&&<small>Zuletzt bestätigte Lizenz · offline</small>}</div></div>
+                <p className="settings-note">Du bleibst angemeldet, auch wenn dein Tresor gesperrt wird. Die Anmeldung und das Master-Passwort sind getrennt.</p>
+                <button type="button" className="secondary-btn" disabled={cloudBusy} onClick={async()=>{setCloudErrorSection('account');setCloudBusy(true);setCloudError('');try{await cloudSignOut();await clearLicenseCache();setCloudLoginPassword('');setCloudDeletePassword('');setRestoreCandidate(null);setRestorePassword('');}catch{setCloudError('Abmelden fehlgeschlagen.');}finally{setCloudBusy(false);}}}><LogOut size={17}/> Abmelden</button>
+              </> : <div className="cloud-login">
+                <button type="button" className="primary-btn account-google" disabled={cloudBusy} onClick={()=>void signIntoCloudGoogle()}>Mit Google anmelden</button>
+                <div className="account-divider">oder mit E-Mail</div>
+                <label>E-Mail<input type="email" autoComplete="username" value={cloudLoginEmail} onChange={e=>setCloudLoginEmail(e.target.value)} placeholder="name@beispiel.de"/></label>
+                <label>Kontopasswort<input type="password" autoComplete="current-password" value={cloudLoginPassword} onChange={e=>setCloudLoginPassword(e.target.value)} placeholder="Passwort deines Parola-Kontos"/></label>
+                <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudLoginEmail.trim()||!cloudLoginPassword} onClick={()=>void signIntoCloud(false)}>Anmelden</button><button className="secondary-btn" disabled={cloudBusy||!cloudLoginEmail.trim()||cloudLoginPassword.length<6} onClick={()=>void signIntoCloud(true)}>Konto erstellen</button></div>
+                <p className="settings-note">Mit Google ist kein separates Kontopasswort nötig. Dein lokaler Tresor bleibt unverändert.</p>
+              </div>}
+              {cloudError&&cloudErrorSection==='account'&&<p className="error-box" role="alert">{cloudError}</p>}
+            </section>
+            <LicensePanel key={cloudAccountUid??'signed-out'} accountUid={cloudAccountUid} grant={licenseState?.uid===cloudAccountUid?licenseState?.grant:undefined} checking={licenseChecking} onAccount={()=>window.scrollTo({top:0,behavior:'smooth'})}/>
+            <section className="settings-card">
+              <div className="settings-heading"><span className="settings-icon cloud"><Cloud size={22}/></span><div><h2>Sicherungen &amp; Gerätewechsel</h2><p>Wähle, wo und in welchem Format du sichern möchtest.</p></div></div>
+              <div className="cloud-login">
+                <label>Speicherziel<select value={backupTarget} disabled={cloudBusy} onChange={e=>setBackupTarget(e.target.value as typeof backupTarget)}>
+                  <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
+                </select></label>
+                {backupTarget==='cloud'?<>
+                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Verschlüsselt, ohne Bilder</strong><p>Passwörter, WLAN-Zugänge, Notizen, Kategorien, Historie und übertragbare App-Einstellungen werden verschlüsselt gespeichert. Bilder und Anhänge bleiben auf deinem Gerät. Sichere diese zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
+                  <p className="settings-note">Manuelle Sicherung. Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Keine automatische Synchronisierung.</p>
+                  <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>
+                  {!cloudAccountUid&&<p className="settings-note">Für die Parola-Cloud zuerst oben anmelden.</p>}
+                </>:<>
+                  <label>Dateiformat<select value={backupFormat} disabled={cloudBusy} onChange={e=>setBackupFormat(e.target.value as typeof backupFormat)}>
+                    <option value="encrypted">.parola – vollständig und verschlüsselt</option><option value="csv">.csv – Klartext-Export</option><option value="xlsx">.xlsx – Excel-Klartext</option>
+                  </select></label>
+                  {backupFormat==='encrypted'?<p className="settings-note">Enthält auch Bilder, Kategorien und übertragbare Einstellungen. Nur mit dem Master-Passwort entschlüsselbar.</p>:<p className="master-warning">CSV und XLSX enthalten unverschlüsselte Zugangsdaten, keine vollständigen Einstellungen oder Bilder. Nur für gezielte Migration verwenden, nicht als Cloud-Backup.</p>}
+                  <p className="settings-note">{backupTarget==='drive'?'Im folgenden System-Dateidialog Google Drive auswählen, sofern als Speicheranbieter verfügbar.':backupTarget==='onedrive'?'Im folgenden System-Dateidialog OneDrive auswählen, sofern verfügbar. Andernfalls lokal speichern und die verschlüsselte Datei über OneDrive hochladen.':'Im System-Dateidialog einen lokalen Ordner auswählen.'} Parola verbindet sich nicht direkt mit externen Cloud-Konten.</p>
+                  <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy} onClick={async()=>{setCloudErrorSection('backup');setCloudBusy(true);setCloudError('');try{await exportVault(backupFormat);}catch(e){setCloudError(e instanceof Error?e.message:'Dateiexport fehlgeschlagen.');}finally{setCloudBusy(false);}}}><ArrowUpToLine size={18}/> Speicherort auswählen</button><button className="secondary-btn" disabled={cloudBusy} onClick={()=>setShowBackupPanel(true)}><ArrowDownToLine size={18}/> Datei importieren</button></div>
+                </>}
+              </div>
+              {previousBackupAvailable&&<button type="button" className="outline-btn" disabled={cloudBusy} onClick={()=>void undoCloudRestore()}>Vorherigen lokalen Tresor zurückholen</button>}
+              {cloudError&&cloudErrorSection==='backup'&&!restoreCandidate&&<p className="error-box" role="alert">{cloudError}</p>}
+            </section>
+            {cloudAccountUid&&<section className="settings-card"><details className="account-danger"><summary>Konto verwalten / löschen</summary>
+              <p className="settings-note">Löscht das Parola-Konto und die gespeicherten Cloud-Daten endgültig. Dein lokaler Tresor bleibt erhalten. Erneute Authentifizierung erforderlich.</p>
+              {cloudHasGoogleProvider()?<p className="settings-note">Bestätigung über Google. Kein zusätzliches Kontopasswort erforderlich.</p>:<div className="cloud-login"><label>Kontopasswort<input type="password" autoComplete="current-password" value={cloudDeletePassword} onChange={e=>setCloudDeletePassword(e.target.value)}/></label></div>}
+              <button type="button" className="danger-btn" disabled={cloudBusy||(!cloudDeletePassword&&!cloudHasGoogleProvider())} onClick={()=>void deleteFirebaseAccount()}>Konto und Cloud-Daten löschen</button>
+              {cloudError&&cloudErrorSection==='delete'&&<p className="error-box" role="alert">{cloudError}</p>}
+            </details></section>}
+          </div>}
+
           {tab === 'settings' && <div className="settings-layout">
             <AutofillCapturePanel vault={data} onSave={saveEntry}/>
             <section className="settings-card language-card">
@@ -1359,18 +1457,11 @@ export default function App() {
             </section>
             {!simple && <>
             <section className="settings-card">
-              <div className="settings-heading"><div><h2>Parola {ultra ? 'Ultra' : 'Free'}</h2>
-              <p>{ultra ? 'Ultra-Funktionen für dieses Firebase-Konto freigeschaltet.' :
-                'Unbegrenzte Zugänge mit Name, E-Mail, Benutzername und Passwort. Neue Bilder und Anhänge sowie erweiterte Felder gehören zu Ultra.'}</p></div></div>
-              {!ultra && <p className="settings-note">Ultra lässt sich über Google Play oder einen Geschenkcode freischalten. Vorhandene Zusatzdaten bleiben erhalten und lesbar.</p>}
-            </section>
-            <section className="settings-card">
               <div className="settings-heading"><span className="settings-icon"><ArrowDownToLine size={22}/></span><div><h2>Passwörter importieren</h2><p>CSV und Excel (.xlsx) von anderen Passwort-Managern und Tabellen.</p></div></div>
               <p className="settings-note">Import ausschließlich auf diesem Gerät, keine Uploads. Vor dem Speichern werden Dubletten geprüft. Bitte unverschlüsselte Quelldatei nach dem Import sicher entfernen.</p>
               <button className="secondary-btn" type="button" onClick={() => setShowImporter(true)}><ArrowDownToLine size={17}/> Import-Assistent öffnen</button>
             </section>
             </>}
-            <LicensePanel/>
             {simple && <section className="settings-card">
               <div className="settings-heading"><span className="settings-icon"><ArrowDownToLine size={22}/></span>
                 <div><h2>Passwörter aus anderer App importieren</h2>
@@ -1417,35 +1508,7 @@ export default function App() {
               onChangeMaster={() => setShowMasterChange(true)}
               onBackup={() => setShowBackupPanel(true)}/>
 
-            <section className="settings-card">
-              <div className="settings-heading"><span className="settings-icon cloud"><Cloud size={22}/></span><div><h2>{simple ? 'Meine Passwörter sichern' : 'Firebase Cloud-Backup'}</h2><p>{simple ? 'Freiwillige Sicherung für einen späteren Handywechsel.' : 'Optional – nur verschlüsselte Tresordaten werden übertragen.'}</p></div></div>
-              {!cloudConfigured ? <div className="info-panel"><Cloud size={19}/><p>{simple ? 'Cloud-Sicherung ist für diese Version noch nicht freigeschaltet.' : <>Firebase ist noch nicht eingerichtet. Trage die Konfiguration aus <code>.env.example</code> in <code>.env.local</code> ein und aktiviere Authentication sowie Firestore.</>}</p></div> : cloudUser ? <>
-                <div className="signed-in"><span className="status-dot"/><span>Angemeldet als <strong>{cloudUser}</strong></span></div>
-                <div className="cloud-buttons">
-                  <button className="primary-btn" disabled={cloudBusy} onClick={() => void uploadCloud()}><ArrowUpToLine size={18}/> {simple ? 'Passwörter jetzt sichern' : 'Verschlüsseltes Backup hochladen'}</button>
-                  <button className="secondary-btn" disabled={cloudBusy} onClick={() => void downloadCloud()}><ArrowDownToLine size={18}/> {simple ? 'Sicherung laden' : 'Cloud-Backup wiederherstellen'}</button>
-                </div>
-                <p className="settings-note">Nur verschlüsselte Daten verlassen dein Gerät. Eine Wiederherstellung erfordert das Sicherungspasswort; die vorige lokale Version bleibt verschlüsselt erhalten. Die Sicherung läuft nicht automatisch.</p>
-                <button className="text-btn" onClick={() => void cloudSignOut().then(() => setCloudUser(null))}>Cloud-Konto abmelden</button>
-                <div className="cloud-delete-account">
-                  <strong>Firebase-Konto und Cloud-Daten löschen</strong>
-                  <p className="settings-note">Entfernt das Firebase-Konto und die gespeicherte Cloud-Sicherung endgültig. Der lokale, verschlüsselte Tresor bleibt auf diesem Gerät bestehen. Zur Bestätigung ist eine erneute Anmeldung erforderlich.</p>
-                  <p className="settings-note">Bei Google-Konten ist für die Löschung kein separates Firebase-Passwort nötig; die Google-Anmeldung wird erneut bestätigt.</p><label>Firebase-Kontopasswort
-                    <input type="password" autoComplete="current-password" value={cloudDeletePassword} onChange={event => setCloudDeletePassword(event.target.value)} placeholder="Kontopasswort zur Löschung"/>
-                  </label>
-                  <button type="button" className="danger-btn" disabled={cloudBusy || (!cloudDeletePassword && !cloudHasGoogleProvider())} onClick={() => void deleteFirebaseAccount()}>Firebase-Konto endgültig löschen</button>
-                </div>
-              </> : <div className="cloud-login">
-                <label>E-Mail<input type="email" autoComplete="username" value={cloudLoginEmail} onChange={e => setCloudLoginEmail(e.target.value)} placeholder="name@beispiel.de"/></label>
-                <label>{simple ? 'Passwort für dein Sicherungskonto' : 'Firebase-Kontopasswort'}<input type="password" autoComplete="current-password" value={cloudLoginPassword} onChange={e => setCloudLoginPassword(e.target.value)} placeholder="Firebase-Passwort"/></label>
-                <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy || !cloudLoginEmail || !cloudLoginPassword} onClick={() => void signIntoCloud(false)}>Anmelden</button><button className="secondary-btn" disabled={cloudBusy || !cloudLoginEmail || cloudLoginPassword.length < 6} onClick={() => void signIntoCloud(true)}>Konto erstellen</button></div>
-                <button type="button" className="secondary-btn" disabled={cloudBusy} onClick={() => void signIntoCloudGoogle()}>Mit Google anmelden</button>
-                <p className="settings-note">Alternativ ohne zusätzliches Firebase-Passwort. Dein Masterpasswort und deine lokalen Passwörter bleiben unverändert.</p>
-                <p className="settings-note">Dein Sicherungskonto-Passwort und das Tresor-Passwort sind unabhängig voneinander.</p>
-              </div>}
-              {previousBackupAvailable && <button type="button" className="outline-btn" disabled={cloudBusy} onClick={() => void undoCloudRestore()}><ArrowDownToLine size={18}/> Vorherigen lokalen Tresor zurückholen</button>}
-              {cloudError && <p className="error-box" role="alert">{cloudError}</p>}
-            </section>
+
 
             {!simple && <>
             <section className="settings-card">
@@ -1542,7 +1605,7 @@ export default function App() {
         </main>
       </div>
 
-      <nav className="bottom-nav" aria-label="Hauptnavigation">{NAV.filter(item => !simple || ['vault','categories','settings'].includes(item.id)).map(item => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id ? 'nav-item selected' : 'nav-item'} onClick={() => { setTab(item.id); setCategoryFilter(null); setPersonFilter(null); setQuery(''); }}><Icon size={21} strokeWidth={tab === item.id ? 2.5 : 1.8}/><span>{t(NAV_TEXT[item.id])}</span></button>; })}</nav>
+      <nav className="bottom-nav" aria-label="Hauptnavigation">{NAV.filter(item => !simple || ['vault','categories','settings','account'].includes(item.id)).map(item => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id ? 'nav-item selected' : 'nav-item'} aria-label={t(NAV_TEXT[item.id])} aria-current={tab===item.id?'page':undefined} onClick={() => { setTab(item.id); setCategoryFilter(null); setPersonFilter(null); setQuery(''); }}><Icon size={21} strokeWidth={tab === item.id ? 2.5 : 1.8}/><span>{t(NAV_TEXT[item.id])}</span></button>; })}</nav>
 
       {selected && <VaultModal key={selected.id} className="overlay detail-overlay" label="Eintrag anzeigen" freezePage
         onClose={() => { setPreviewImage(null); setSelectedId(null); }}>
@@ -1619,7 +1682,8 @@ export default function App() {
               <input autoFocus type="password" autoComplete="off" required value={restorePassword}
                 onChange={e => setRestorePassword(e.target.value)} placeholder="Passwort der Cloud-Sicherung"/>
             </label>
-            <p className="master-warning">Die bisher gespeicherten Einträge werden ersetzt. Vorher wird eine verschlüsselte Rückfallkopie auf diesem Gerät erstellt.</p>
+            <label className="check-line"><input type="checkbox" checked={restoreSettings} onChange={e=>setRestoreSettings(e.target.checked)}/> Übertragbare Einstellungen übernehmen</label>
+            <p className="master-warning">Die Einträge werden ersetzt. Bei bildlosen Sicherungen bleiben Bilder übereinstimmender Einträge auf diesem Gerät erhalten. Eine verschlüsselte Rückfallkopie enthält den bisherigen vollständigen Tresor.</p>
             {cloudError && <p className="error-box" role="alert">{cloudError}</p>}
             <div className="sheet-actions">
               <button type="button" className="secondary-btn" disabled={cloudBusy}
@@ -1634,7 +1698,7 @@ export default function App() {
         onCreateCategory={createCategoryFromEntry} onAdvanced={setEditing}/>}
       {showOCR && <OcrCapture onClose={() => setShowOCR(false)} onReview={setEditing}/>}
       {editing && <EntryEditor key={editing.id} entry={editing} categories={categories} people={people} simple={simple} ultra={ultra} onClose={() => setEditing(null)} onSave={saveEntry}
-        onCreateCategory={createCategoryFromEntry}/>}
+        onCreateCategory={createCategoryFromEntry} accountUid={cloudAccountUid} licenseGrant={licenseState?.uid===cloudAccountUid?licenseState?.grant:undefined} licenseChecking={licenseChecking} onAccount={()=>{setEditing(null);setTab('account');setCategoryFilter(null);setPersonFilter(null);setQuery('');}}/>}
       {showRecommend && <RecommendApp onClose={() => setShowRecommend(false)}/>}
       {notice && <div className="toast" role="status"><Check size={18}/>{notice}</div>}
     </div>

@@ -25,7 +25,7 @@ export const SUPPORTED_LANGUAGES = [
 export type AppLanguage = (typeof SUPPORTED_LANGUAGES)[number]['code'];
 export type LanguagePreference = AppLanguage | 'system';
 type TranslationKey =
-  | 'nav.vault' | 'nav.favorites' | 'nav.categories' | 'nav.insights' | 'nav.settings'
+  | 'nav.vault' | 'nav.favorites' | 'nav.categories' | 'nav.insights' | 'nav.settings' | 'nav.account'
   | 'ui.language' | 'ui.auto' | 'ui.languageHint' | 'ui.mode' | 'ui.modeHint'
   | 'ui.simple' | 'ui.expert' | 'ui.appearance' | 'ui.fontSize'
   | 'ui.system' | 'ui.light' | 'ui.dark'
@@ -40,7 +40,7 @@ const KEYS: readonly TranslationKey[] = [
   'ui.system', 'ui.light', 'ui.dark',
   'vault.my', 'vault.search', 'vault.encrypted', 'vault.lock', 'vault.new', 'vault.noResults',
   'auth.unlock', 'auth.create', 'common.save', 'common.cancel',
-  'common.password', 'common.email', 'common.username', 'common.close', 'common.name'
+  'common.password', 'common.email', 'common.username', 'common.close', 'common.name', 'nav.account'
 ];
 
 /** Core UI translations. Remaining components are being migrated incrementally;
@@ -190,9 +190,10 @@ const LINES: Record<AppLanguage, readonly string[]> = {
 };
 
 const languageSet = new Set<string>(SUPPORTED_LANGUAGES.map(item => item.code));
+const ACCOUNT_LABELS:Record<AppLanguage,string>={de:'Konto',en:'Account','zh-Hans':'账户',hi:'खाता',es:'Cuenta',ar:'الحساب',fr:'Compte',bn:'অ্যাকাউন্ট',pt:'Conta',id:'Akun',ur:'اکاؤنٹ',ru:'Аккаунт',ja:'アカウント',vi:'Tài khoản',sw:'Akaunti',tr:'Hesap',ta:'கணக்கு',ko:'계정',fa:'حساب',th:'บัญชี'};
 const CATALOG: Record<AppLanguage, Record<string, string>> = Object.fromEntries(
   Object.entries(LINES).map(([locale, values]) => [locale,
-    Object.fromEntries(KEYS.map((key, i) => [key, values[i] ?? '']))])
+    Object.fromEntries(KEYS.map((key, i) => [key, key==='nav.account' ? ACCOUNT_LABELS[locale as AppLanguage] : values[i] ?? '']))])
 ) as Record<AppLanguage, Record<string, string>>;
 
 export function isLanguage(value: unknown): value is AppLanguage {

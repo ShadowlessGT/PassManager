@@ -1,64 +1,39 @@
 import { useEffect, useState } from 'react';
 import { Gift, ShieldCheck } from 'lucide-react';
 import PlayBillingPanel from './PlayBillingPanel';
-import { cloudConfigured, cloudSignIn } from './cloud';
-import { adminCreateCodes, isAdmin, lookupLicense, redeemGiftCode } from './license';
-import { getAuth, onAuthStateChanged } from 'firebase/auth';
-import { getApp } from 'firebase/app';
+import { cloudConfigured } from './cloud';
+import { adminCreateCodes, isAdmin, redeemGiftCode } from './license';
+import type { LicenseStatus } from './license';
+import { cloudUid } from './cloud';
 
-export default function LicensePanel({ compact = false, purchaseOnly = false }: { compact?: boolean; purchaseOnly?: boolean }) {
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [email, setEmail] = useState('');
-  const [pass, setPass] = useState('');
+export default function LicensePanel({ compact = false, purchaseOnly = false, onAccount, accountUid, grant, checking=false }: { compact?: boolean; purchaseOnly?: boolean; onAccount?:()=>void; accountUid:string|null; grant?:LicenseStatus; checking?:boolean }) {
+  const loggedIn=Boolean(accountUid);
+  const licenseActive=grant?.active===true&&(grant.expiresAt===null||grant.expiresAt>Date.now());
+  const info=licenseActive?(grant.cached?'Ultra aktiv · zuletzt bestätigt (offline)':grant.lifetime?'Ultra dauerhaft aktiv':'Ultra bis '+new Date(grant.expiresAt!).toLocaleDateString('de-DE')):checking?'Lizenz wird geprüft …':grant?'Keine aktive Ultra-Lizenz':'Lizenzstatus derzeit nicht verfügbar.';
   const [code, setCode] = useState('');
   const [status, setStatus] = useState('');
-  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [admin, setAdmin] = useState(false);
-  const [licenseActive, setLicenseActive] = useState(false);
   const [count, setCount] = useState(1);
   const [days, setDays] = useState(0);
   const [generated, setGenerated] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!cloudConfigured) return;
-    let alive = true;
-    const refreshLicense = () => {
-      void lookupLicense().then(x => {
-        if (!alive) return;
-        setLicenseActive(x.active);
-        setInfo(x.active ? x.lifetime ? 'Ultra dauerhaft aktiv'
-          : 'Ultra bis ' + new Date(x.expiresAt!).toLocaleDateString('de-DE')
-          : 'Keine aktive Ultra-Lizenz');
-      }).catch(() => { if (alive) setInfo('Lizenzstatus nicht verfügbar.'); });
-    };
-    const stopAuth = onAuthStateChanged(getAuth(getApp()), user => {
-      setLoggedIn(Boolean(user)); setAdmin(false); setGenerated([]);
-      if (user) {
-        refreshLicense();
-        void isAdmin().then(value => { if (alive) setAdmin(value); }).catch(() => { if (alive) setAdmin(false); });
-      } else { setInfo(''); setLicenseActive(false); }
-    });
-    window.addEventListener('parola-license-changed', refreshLicense);
-    return () => {
-      alive = false;
-      stopAuth();
-      window.removeEventListener('parola-license-changed', refreshLicense);
-    };
-  }, []);
-
-  async function login(create: boolean) {
-    setBusy(true); setStatus('');
-    try { await cloudSignIn(email.trim(), pass, create); setPass(''); setStatus('Konto verbunden.'); }
-    catch { setStatus('Anmeldung fehlgeschlagen. Bitte Anmeldedaten prüfen.'); }
-    finally { setBusy(false); }
-  }
+    let alive=true;
+    setAdmin(false);setGenerated([]);setCode('');setStatus('');
+    if(cloudConfigured&&accountUid&&!compact&&!purchaseOnly){
+      void isAdmin().then(value=>{if(alive&&cloudUid()===accountUid)setAdmin(value);}).catch(()=>{});
+    }
+    return()=>{alive=false;};
+  },[accountUid,compact,purchaseOnly]);
 
   async function redeem() {
     setBusy(true); setStatus('');
     try {
-      const grant = await redeemGiftCode(code.trim());
-      setCode(''); window.dispatchEvent(new Event('parola-license-changed')); setInfo(grant.lifetime ? 'Ultra dauerhaft aktiv' : 'Ultra bis ' + new Date(grant.expiresAt!).toLocaleDateString('de-DE')); setLicenseActive(true);
+      const uid=accountUid;
+      await redeemGiftCode(code.trim());
+      if(cloudUid()!==uid)return;
+      setCode(''); window.dispatchEvent(new Event('parola-license-changed'));
       setStatus('Freischaltcode erfolgreich eingelöst.');
     } catch { setStatus('Einlösen fehlgeschlagen. Code, Login und Firebase App Check prüfen.'); }
     finally { setBusy(false); }
@@ -67,7 +42,10 @@ export default function LicensePanel({ compact = false, purchaseOnly = false }: 
   async function create() {
     setBusy(true); setStatus('');
     try {
-      setGenerated(await adminCreateCodes(count, days));
+      const uid=accountUid;
+      const codes=await adminCreateCodes(count, days);
+      if(cloudUid()!==uid)return;
+      setGenerated(codes);
       setStatus('Codes erstellt. Jetzt sicher aufbewahren – nur einmal sichtbar.');
     } catch { setStatus('Code-Erstellung fehlgeschlagen. Admin-Rolle und App Check prüfen.'); }
     finally { setBusy(false); }
@@ -79,17 +57,10 @@ export default function LicensePanel({ compact = false, purchaseOnly = false }: 
     <div className="settings-heading"><span className="settings-icon"><Gift size={21}/></span><div>
       <h2>{compact ? 'Freischaltcode vorhanden?' : purchaseOnly ? 'Bilder mit Parola Ultra freischalten' : 'Parola Ultra & Freischaltcodes'}</h2>
       <p>{purchaseOnly ? 'Einmalig über Google Play freischalten oder einen vorhandenen Geschenkcode einlösen.' :
-        'Kostenlose Geschenkcodes mit Firebase-Konto einlösen.'}</p>
+        'Ultra kaufen, wiederherstellen oder Geschenkcode einlösen.'}</p>
     </div></div>
     {!compact && <PlayBillingPanel loggedIn={loggedIn} alreadyUltra={licenseActive}/>}
-    {!loggedIn ? <div className="cloud-login">
-      <label>E-Mail<input type="email" autoComplete="username" placeholder="name@beispiel.de" value={email} onChange={e => setEmail(e.target.value)}/></label>
-      <label>Kontopasswort<input type="password" autoComplete="current-password" value={pass} onChange={e => setPass(e.target.value)}/></label>
-      <div className="cloud-buttons">
-        <button className="secondary-btn" type="button" disabled={busy || !email || !pass} onClick={() => void login(false)}>Anmelden</button>
-        <button className="secondary-btn" type="button" disabled={busy || !email || pass.length < 6} onClick={() => void login(true)}>Konto erstellen</button>
-      </div>
-    </div> : <>
+    {!loggedIn ? <div className="account-signin-hint">{purchaseOnly&&<p className="settings-note">Ein Parola-Konto gilt für Ultra, Geschenkcodes und Cloud-Sicherungen.</p>}{onAccount&&<button type="button" className="secondary-btn" onClick={onAccount}>{purchaseOnly?'Zum Konto':'Zur Anmeldung'}</button>}</div> : <>
       <p className="settings-note"><ShieldCheck size={15}/> {info || 'Lizenz wird geprüft'}</p>
       <div className="code-entry"><input aria-label="Freischaltcode" placeholder="PM-..." maxLength={48} autoComplete="off" value={code} onChange={e => setCode(e.target.value)}/><button className="primary-btn" type="button" disabled={busy || !code.trim()} onClick={() => void redeem()}>Einlösen</button></div>
       {admin && !compact && !purchaseOnly && <div className="admin-code-panel">
@@ -104,6 +75,6 @@ export default function LicensePanel({ compact = false, purchaseOnly = false }: 
       </div>}
     </>}
     {status && <p role="status" className="settings-note">{status}</p>}
-    {!compact && !purchaseOnly && <p className="settings-note">Rabatte und kostenpflichtige Käufe gehören in Google Play Billing. Firebase-Geschenkcodes sind kein Zahlungsweg. Käufe werden serverseitig durch Google Play verifiziert; Geschenkcodes sind kostenlos und kein Zahlungsmittel.</p>}
+    {!compact && !purchaseOnly && <p className="settings-note">Einmaliger Kauf über Google Play. Geschenkcodes können kostenlos eingelöst werden.</p>}
   </section>;
 }

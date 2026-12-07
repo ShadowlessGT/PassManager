@@ -92,7 +92,7 @@ export default function PlayBillingPanel({ loggedIn, alreadyUltra }: { loggedIn:
 
   return <div className="play-billing-panel">
     <p className="settings-note"><ShoppingBag size={16}/> <strong>Parola Ultra – einmaliger Google-Play-Kauf</strong></p>
-    {!loggedIn ? <p className="settings-note">Bitte zuerst mit Firebase anmelden, damit die Ultra-Lizenz sicher deinem Konto zugeordnet werden kann.</p> :
+    {!loggedIn ? <p className="settings-note">Melde dich mit deinem Parola-Konto an, um Ultra zu aktivieren.</p> :
       <>
         <p className="settings-note">{checkoutEnabled
           ? price ? 'Aktuelles Angebot: ' + price + ' · einmalig, kein Abo.' : 'Produktpreis wird über Google Play geladen.'

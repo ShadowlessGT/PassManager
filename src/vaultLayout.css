@@ -90,3 +90,33 @@ html[data-theme="light"] .category-columns-control legend {color:#516b8d}
   .category-manager .category-layout-tiles.category-cols-3 .category-view-btn strong {font-size:11px}
   .category-manager .category-layout-tiles.category-cols-3 .category-view-btn small {font-size:10px}
 }
+
+/* Unified account navigation. Keep the four simple-mode destinations readable. */
+.bottom-nav .nav-item { flex:1 1 0; width:auto; max-width:135px; min-width:0; padding:4px 2px; }
+.simple-ui .bottom-nav .nav-item { min-width:0; }
+.bottom-nav .nav-item span { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; text-align:center; line-height:1.12; }
+@media(max-width:420px) {
+ .simple-ui .bottom-nav .nav-item span,.simple-ui.text-large .bottom-nav .nav-item span,.simple-ui.text-extra-large .bottom-nav .nav-item span { font-size:clamp(10px,2.9vw,13px); }
+ .expert-ui .bottom-nav .nav-item span {font-size:clamp(9px,2.3vw,11px);}
+ .bottom-nav {gap:3px;padding-inline:max(6px,env(safe-area-inset-left));}
+}
+.account-layout { min-width:0; }
+.account-layout .settings-card { min-width:0; }
+.account-profile {display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border,#455770);border-radius:14px;min-width:0;margin:6px 0;}
+.account-profile-avatar {display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border-radius:50%;background:#2860a72b;color:inherit;}
+.account-profile>div:last-child {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;}
+.account-profile small {color:inherit;opacity:.85;}
+.account-layout .cloud-login select {width:100%;min-width:0;max-width:100%;border:1px solid #536781;border-radius:11px;background:var(--surface,#182431);color:var(--foreground,#e6eefb);padding:12px;font:inherit;}
+html[data-theme="light"] .account-layout .cloud-login select {background:#f2f6fb;color:#183252;border-color:#aabed5;}
+.account-divider {display:flex;align-items:center;gap:10px;font-size:12px;opacity:.8;}
+.account-divider:before,.account-divider:after {content:"";height:1px;background:currentColor;opacity:.28;flex:1;}
+.account-google {justify-content:center;min-height:48px;}
+.account-backup-info {align-items:flex-start;}
+.account-backup-info>div {min-width:0;overflow-wrap:anywhere;}
+.account-backup-info p {margin:5px 0 0;line-height:1.5;}
+.account-layout .cloud-buttons {display:flex;flex-wrap:wrap;gap:8px;}
+.account-layout .cloud-buttons>button {max-width:100%;white-space:normal;}
+.account-danger summary {font-weight:700;cursor:pointer;padding:7px 0;}
+.account-danger[open] {display:grid;gap:10px;}
+.account-danger .danger-btn {max-width:100%;white-space:normal;}
+.account-layout .error-box {margin-top:12px;}
