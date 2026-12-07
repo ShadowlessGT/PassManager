@@ -8,3 +8,6 @@
 ## Release attempt 2026-12-07
 
 Firebase/Google OAuth preflight passed. Capacitor sync passed. Android Gradle bundleRelease repeatedly exceeded the Bridge execution timeout (including incremental/offline builds); lint vital completed, but R8/release bundle completion could not be verified. No VC33 signed bundle verified, no upload or track publication performed. Last Play readback: highest known VC32; VC33 available for future upload. Existing Space Defense Worlds emulator session was left untouched. Production gate remains closed.
+## Release completion 2026-12-07
+
+Gradle :app:bundleRelease completed successfully via the approved local Python runner (6 GB heap, offline incremental build, release minification and lint retained). Signed AAB: tools/play-release/out/Parola-v0.7.16-vc33-SIGNED.aab. SHA256: c9adf0aabc3137f488e0a5a17e04d73291ff59e894ffb8893e8c8a915699ad5b. Existing upload certificate verified. Google Play accepted the bundle and internal test publication was confirmed by independent readback: internal VC33, open test VC20, production VC32. Native device QA (clipboard and Android PDF import) remains outstanding; no production promotion attempted.
