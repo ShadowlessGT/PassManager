@@ -1,0 +1,10 @@
+# Parola 0.7.17 / VC34 – WLAN & Netzwerk
+
+Basis: confirmed internal VC33 (0.7.16), main 54bfc8e. Existing import, QR recommendation, vault, encryption and premium data preserved.
+
+- Dedicated WLAN & Netzwerk manager in vault and categories; separate WLAN and LAN categories created on explicit save, with network icons.
+- Standard encrypted entry model: SSID, security type, hidden SSID, router/address, network password or LAN username/password. No schema migration. Basic network fields available in Free; arbitrary custom fields remain Ultra-only.
+- Offline QR generation and QR image/text import using pinned qrcode and jsqr. No automatic save; password hidden and QR displayed only on explicit request. Personal WPA/WPA2/WPA3-SAE, WEP and open networks; enterprise QR formats not supported. No live camera scanner or auto-connect.
+- Optional Android foreground-only connected SSID lookup with ACCESS_WIFI_STATE and runtime coarse/fine location permission. No background permission, scans, GPS coordinates, BSSID, saved Wi-Fi list, password retrieval, tracking or logging. Automatic suggestions default off; once enabled and permission granted, only check while unlocked on opening/foregrounding; ignoring is session-only. Native Android restrictions can redact SSID. Confirm Android permission disclosure / privacy notice and Play Data Safety accuracy before production promotion.
+- Tested: 149 app tests, 13 backend tests, 20 extension tests; network-browser-qa 5/5 viewport sizes with real synthetic QR encode/decode, WLAN/LAN save, password masking; previous smart-import browser QA 5/5. Web build, Capacitor sync, Firebase OAuth preflight and Gradle :app:bundleRelease passed. Existing bundle-size, Gradle and SDK warnings not treated as failures. Android SSID permission and actual phone QR compatibility still require native device QA; existing emulator left untouched.
+- Signed AAB: tools/play-release/out/Parola-v0.7.17-vc34-SIGNED.aab. SHA256: d9af2a4ce6090ab9671399be48ffccf1292f9ef17721f235397ef01e2c88da77. Upload signature verified. Internal test intended; no production promotion without native QA.

@@ -1,4 +1,5 @@
 import type { VaultEntry } from './types';
+import { basicNetworkField } from './networkEntries';
 
 /** Free keeps the essential login fields without an entry-count limit. */
 export function freeEntryEditError(previous: VaultEntry | undefined, next: VaultEntry): string | null {
@@ -16,7 +17,7 @@ export function freeEntryEditError(previous: VaultEntry | undefined, next: Vault
   }
   const oldFields = previous?.fields ?? [];
   if ((next.fields ?? []).some(field =>
-    !oldFields.some(old => old.id === field.id &&
+    !basicNetworkField(next,field) && !oldFields.some(old => old.id === field.id &&
       old.label === field.label && old.kind === field.kind && old.value === field.value))) {
     return 'Zusätzliche oder geänderte eigene Felder benötigen Parola Ultra.';
   }

@@ -28,6 +28,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ParolaWifiPlugin.class);
         registerPlugin(ParolaBillingPlugin.class);
         registerPlugin(ParolaRecommendPlugin.class);
         registerPlugin(ParolaDocumentExportPlugin.class);

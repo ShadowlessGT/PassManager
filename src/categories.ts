@@ -10,7 +10,7 @@ export const CATEGORY_ICONS = [
 ] as const;
 export const categoryKey = (value: string) => value.trim().toLocaleLowerCase('de');
 
-export function makeCategory(name: string, icon = 'folder', color: string = CATEGORY_COLORS[0]): VaultCategory {
+export function makeCategory(name: string, icon = /^(wlan|wi-fi|wifi|lan)$/i.test(name.trim()) ? 'wifi' : 'folder', color: string = CATEGORY_COLORS[0]): VaultCategory {
   const normalizedName = name.trim();
   if (!normalizedName || normalizedName.length > 70)
     throw new Error('Kategorie benötigt einen Namen mit höchstens 70 Zeichen.');

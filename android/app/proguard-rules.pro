@@ -24,6 +24,7 @@
 -keepattributes *Annotation*,Signature,EnclosingMethod,InnerClasses
 -keep class com.shadowlessstudios.passwordmanager.ParolaDocumentExportPlugin { *; }
 -keep class com.shadowlessstudios.passwordmanager.ParolaBillingPlugin { *; }
+-keep class com.shadowlessstudios.passwordmanager.ParolaWifiPlugin { *; }
 
 # FirebaseAuthentication includes optional Facebook provider bytecode, but Parola only enables google.com.
 # The Facebook SDK is intentionally not bundled; suppress its missing optional classes.

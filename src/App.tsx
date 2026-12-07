@@ -37,6 +37,11 @@ import { calculatePasswordSecurity } from './securityDashboard';
 import { SORT_OPTIONS,sortVaultEntries } from './vaultSorting';
 import { validateImportedVault } from './vaultTransfer';
 import QuickAdd from './QuickAdd';
+import NetworkPanel from './NetworkPanel';
+import { isNetworkEntry, networkDraft } from './networkEntries';
+import type { WifiSecurity } from './networkEntries';
+import { currentWifi, supportsCurrentWifi } from './networkNative';
+import { Wifi } from 'lucide-react';
 import OcrCapture from './OcrCapture';
 import { generateStrongPassword } from './passwordGenerator';
 import { validateNewMasterPassword, masterPasswordStrength } from './masterPassword';
@@ -392,6 +397,10 @@ export default function App() {
   const [snapshotBusy,setSnapshotBusy] = useState(false);
   const [failedCount, setFailedCount] = useState(failedUnlocks);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [networkPanel, setNetworkPanel] = useState<VaultEntry | true | null>(null);
+  const [wifiCandidate,setWifiCandidate] = useState<{ssid:string;security:WifiSecurity}|null>(null);
+  const [wifiPrefill,setWifiPrefill] = useState<{ssid:string;security:WifiSecurity}|null>(null);
+  const ignoredWifi=useRef<string|null>(null);
   const [showOCR, setShowOCR] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -409,6 +418,22 @@ export default function App() {
   selectedIdRef.current = selectedId;
 
   useEffect(() => { savePreferences(preferences); }, [preferences]);
+  const vaultUnlocked=Boolean(data);
+  useEffect(()=>{
+    if(!vaultUnlocked||!preferences.wifiSuggestionsEnabled||!supportsCurrentWifi()){
+      setWifiCandidate(null);return;
+    }
+    let active=true;
+    async function checkWifi(){
+      if(document.hidden)return;
+      const info=await currentWifi(false);
+      if(!active||document.hidden||!dataRef.current)return;
+      setWifiCandidate(info.status==='ok'&&info.ssid&&info.ssid!==ignoredWifi.current?{ssid:info.ssid,security:info.security??'unknown'}:null);
+    }
+    void checkWifi();
+    document.addEventListener('visibilitychange',checkWifi);
+    return ()=>{active=false;document.removeEventListener('visibilitychange',checkWifi);};
+  },[vaultUnlocked,preferences.wifiSuggestionsEnabled]);
   useEffect(() => {
     document.documentElement.dataset.parolaAccent = preferences.accentColor;
     document.documentElement.dataset.highContrast = preferences.highContrast?'true':'false';
@@ -538,7 +563,7 @@ export default function App() {
     dataRef.current = null;
     hiddenSince.current = null;
     setKey(null); setData(null); setSalt(''); setMaster(''); setConfirm('');
-    setShowRecommend(false); setShowOCR(false); setShowQuickAdd(false);
+    setShowRecommend(false); setShowOCR(false); setShowQuickAdd(false); setNetworkPanel(null); setWifiCandidate(null); setWifiPrefill(null); ignoredWifi.current=null;
     setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false);
     setPreviewImage(null); setSelectedId(null); setEditing(null); setReveal([]); setShowExtraDetails(false); setTab('vault');
     setCategoryFilter(null); setPersonFilter(null); setQuery('');
@@ -1203,6 +1228,8 @@ export default function App() {
             <p className="vault-actions-note"><LockKeyhole size={15}/>
               Deine Einträge sind lokal verschlüsselt. Weitere Prüfungen findest du im Sicherheitscenter.</p>
           </div>}
+          {(tab === 'vault' || tab === 'categories') && <button className="secondary-btn network-vault-link" type="button" onClick={()=>setNetworkPanel(true)}><Wifi size={19}/> WLAN &amp; Netzwerk <ChevronRight size={17}/></button>}
+          {tab==='vault'&&wifiCandidate&&!entries.some(e=>isNetworkEntry(e)&&networkDraft(e).kind==='wifi'&&networkDraft(e).ssid===wifiCandidate.ssid)&&<div className="info-panel network-suggestion"><Wifi size={20}/><div><strong>Neues WLAN erkannt</strong><p>{wifiCandidate.ssid}</p><button className="secondary-btn" type="button" onClick={()=>{setWifiPrefill(wifiCandidate);setNetworkPanel(true);}}>Eintrag vorbereiten</button><button className="text-btn" type="button" onClick={()=>{ignoredWifi.current=wifiCandidate.ssid;setWifiCandidate(null);}}>Ignorieren</button></div></div>}
           {tab === 'vault' && <AutofillCapturePanel vault={data} onSave={saveEntry} compact/>}
 
           {tab === 'vault' && !simple && people.length > 0 && <div className="person-filter">
@@ -1520,13 +1547,14 @@ export default function App() {
       {selected && <VaultModal key={selected.id} className="overlay detail-overlay" label="Eintrag anzeigen" freezePage
         onClose={() => { setPreviewImage(null); setSelectedId(null); }}>
         <section className="sheet details-sheet" aria-label={selected.title}>
-          <header className="sheet-header"><button className="icon-btn" onClick={() => { setPreviewImage(null); setSelectedId(null); }} aria-label="Zurück"><ArrowLeft size={20}/></button><h2>Eintrag anzeigen</h2><button className="icon-btn" onClick={() => { setPreviewImage(null); setEditing(selected); setSelectedId(null); }} aria-label="Bearbeiten"><Edit3 size={19}/></button></header>
+          <header className="sheet-header"><button className="icon-btn" onClick={() => { setPreviewImage(null); setSelectedId(null); }} aria-label="Zurück"><ArrowLeft size={20}/></button><h2>Eintrag anzeigen</h2><button className="icon-btn" onClick={() => { setPreviewImage(null); if(isNetworkEntry(selected)) setNetworkPanel(selected); else setEditing(selected); setSelectedId(null); }} aria-label="Bearbeiten"><Edit3 size={19}/></button></header>
           <div className="detail-top"><div className="detail-avatar">{selected.images[0] ? <button className="detail-avatar-image" type="button" aria-label="Eintragsbild vergrößern" onClick={() => setPreviewImage(0)}><img src={selected.images[0]} alt=""/></button> :
               selected.icon ? <EntryIcon id={selected.icon} size={34}/> : getInitials(selected.title)}</div><h2 className="detail-entry-name">{selected.icon && <EntryIcon id={selected.icon} size={22}/>}<span>{selected.title}</span></h2>{selected.description && <p>{selected.description}</p>}<div className="tag-row">{selected.person && <span>{selected.person}</span>}{selected.categories.map(tag => <span key={tag}>{tag}</span>)}{(selected.tags??[]).map(tag=><span key={tag}>#{tag}</span>)}</div></div>
           <div className="detail-fields">
             {selected.username && <div className="detail-field"><span><UserRound size={16}/> Benutzername</span><div><strong>{selected.username}</strong><button className="icon-btn compact" onClick={() => void copyValue(selected.username, 'Benutzername', selected.id, 'Benutzername')} aria-label="Benutzername kopieren"><Copy size={18}/></button></div></div>}
             {selected.email && <div className="detail-field"><span><Mail size={16}/> E-Mail</span><div><strong>{selected.email}</strong><button className="icon-btn compact" onClick={() => void copyValue(selected.email, 'E-Mail', selected.id, 'E-Mail')} aria-label="E-Mail kopieren"><Copy size={18}/></button></div></div>}
             {selected.password && <div className="detail-field"><span><KeyRound size={16}/> Aktuelles Passwort</span><div><strong className={!reveal.includes(selected.id) ? 'masked' : 'secret-text'}>{reveal.includes(selected.id) ? selected.password : preferences.maskLength ? '\u2022'.repeat(Math.min(32,[...selected.password].length)) : '\u2022'.repeat(8)}</strong><button className="icon-btn compact" onClick={() => toggleReveal(selected.id, selected.id)} aria-label="Passwort anzeigen oder verbergen">{reveal.includes(selected.id) ? <EyeOff size={18}/> : <Eye size={18}/>}</button><button className="icon-btn compact" onClick={() => void copyValue(selected.password, 'Passwort', selected.id, 'Passwort')} aria-label="Passwort kopieren"><Copy size={18}/></button></div></div>}
+            {isNetworkEntry(selected) && <button type="button" className="secondary-btn" onClick={()=>{setNetworkPanel(selected);setSelectedId(null);}}><Wifi size={18}/> Netzwerk bearbeiten / QR-Code</button>}
             <PasswordHistory key={selected.id} entry={selected} formatDate={formatDate}
               onReveal={() => recordActivity(selected.id, 'reveal')}
               onCopy={value => void copyValue(value, 'Altes Passwort', selected.id, 'Historie')}
@@ -1601,6 +1629,7 @@ export default function App() {
           </form>
         </section>
       </div>}
+      {networkPanel && <NetworkPanel entries={entries} initial={networkPanel===true?undefined:networkPanel} prefill={wifiPrefill??undefined} autoDetect={preferences.wifiSuggestionsEnabled} onAutoDetectChange={enabled=>setPreferences(p=>({...p,wifiSuggestionsEnabled:enabled}))} onClose={()=>{setNetworkPanel(null);setWifiPrefill(null);}} onSave={saveEntry}/>}
       {showQuickAdd && <QuickAdd key={categoryFilter ?? 'all'} categories={categories} simple={simple} initialCategories={categoryFilter ? [categoryFilter] : []} onClose={() => setShowQuickAdd(false)} onSave={saveEntry}
         onCreateCategory={createCategoryFromEntry} onAdvanced={setEditing}/>}
       {showOCR && <OcrCapture onClose={() => setShowOCR(false)} onReview={setEditing}/>}

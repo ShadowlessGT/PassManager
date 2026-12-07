@@ -1,6 +1,6 @@
 import {
   AtSign, Car, Gamepad2, Globe2, HeartPulse, House,
-  KeyRound, Mail, PawPrint, UserRound
+  KeyRound, Mail, PawPrint, UserRound, Wifi, Network
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -8,6 +8,8 @@ import type { LucideIcon } from 'lucide-react';
  * Keep source IDs stable so future exports retain the original selection.
  */
 export const ENTRY_ICON_CHOICES = [
+  { id: 'wifi', label: 'WLAN', Icon: Wifi },
+  { id: 'network', label: 'LAN / Netzwerk', Icon: Network },
   { id: 'house', label: 'Haus', Icon: House },
   { id: 'health', label: 'Gesundheit', Icon: HeartPulse },
   { id: 'account', label: 'Benutzerkonto', Icon: UserRound },

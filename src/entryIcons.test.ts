@@ -5,7 +5,7 @@ describe('Password Safe per-entry icon compatibility', () => {
   it('supports every distinct identifier in the inspected source database', () => {
     const sourceIds = ['house','health','account','world','twitter',
       'mail','gaming','car','animal'];
-    expect(ENTRY_ICON_CHOICES.map(choice => choice.id).sort()).toEqual(sourceIds.sort());
+    expect(ENTRY_ICON_CHOICES.map(choice => choice.id).sort()).toEqual([...sourceIds,'wifi','network'].sort());
     expect(new Set(sourceIds).size).toBe(9);
     for (const id of sourceIds) {
       expect(typeof entryIconFor(id)).toBe('object');

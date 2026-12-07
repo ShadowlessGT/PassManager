@@ -32,6 +32,7 @@ export type UserPreferences = {
   categorySort: SortMode;
   categoryColumns: 1|2|3;
   vaultExtrasExpanded: boolean;
+  wifiSuggestionsEnabled: boolean;
 };
 
 export const LOCK_OPTIONS = [
@@ -77,7 +78,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   vaultSort: 'newest',
   categorySort: 'alphabetical',
   categoryColumns: 2,
-  vaultExtrasExpanded: false
+  vaultExtrasExpanded: false,
+  wifiSuggestionsEnabled: false
 };
 const PREFERENCE_KEY = 'passmanager.ui-preferences-v1';
 
@@ -116,7 +118,8 @@ export function normalizePreferences(raw: unknown): UserPreferences {
     categorySort: isSortMode(source.categorySort) ? source.categorySort : DEFAULT_PREFERENCES.categorySort,
     categoryColumns: source.categoryColumns===1||source.categoryColumns===2||source.categoryColumns===3
       ? source.categoryColumns : DEFAULT_PREFERENCES.categoryColumns,
-    vaultExtrasExpanded: source.vaultExtrasExpanded===true
+    vaultExtrasExpanded: source.vaultExtrasExpanded===true,
+    wifiSuggestionsEnabled: source.wifiSuggestionsEnabled===true
   };
 }
 export function loadPreferences(): UserPreferences {

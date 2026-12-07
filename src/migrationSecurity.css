@@ -95,3 +95,14 @@
 .smart-import-heading .icon-btn { flex-shrink:0; min-width:44px; min-height:44px; }
 .smart-import-card input { min-width:0; }
 html[data-theme="light"] .smart-import-card { background:#f2f7ff; border-color:#b8cee7; color:#173355; }
+.network-vault-link { width:100%; min-height:46px; justify-content:space-between; margin:4px 0 8px; }
+.network-form { min-height:0; min-width:0; grid-auto-rows:max-content; overscroll-behavior:contain; }
+.network-list { display:grid; gap:8px; min-width:0; }
+.network-row { justify-content:flex-start; text-align:left; min-width:0; }
+.network-row span { display:grid; gap:3px; overflow-wrap:anywhere; min-width:0; }
+.network-row small { opacity:.8; }
+.network-qr { display:grid; gap:10px; justify-items:center; text-align:center; }
+.network-qr img { width:min(100%,320px); height:auto; border:6px solid white; border-radius:8px; }
+.network-form .sheet-actions { flex-wrap:wrap; }
+.network-form .info-panel { align-items:flex-start; }
+.network-form .info-panel > div { min-width:0; overflow-wrap:anywhere; }
