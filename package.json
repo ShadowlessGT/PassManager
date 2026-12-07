@@ -1,7 +1,7 @@
 {
     "name": "passmanager",
     "private": true,
-    "version": "0.7.15",
+    "version": "0.7.16",
     "type": "module",
     "scripts": {
         "dev": "vite --host 0.0.0.0",
@@ -40,6 +40,7 @@
         "@capgo/capacitor-updater": "^8.54.2",
         "firebase": "^12.0.0",
         "lucide-react": "^0.468.0",
+        "pdfjs-dist": "5.7.284",
         "react": "^19.1.0",
         "react-dom": "^19.1.0",
         "read-excel-file": "^9.3.12"

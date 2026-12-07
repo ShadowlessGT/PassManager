@@ -8,8 +8,11 @@ import { ArrowDownToLine, Check, FileSpreadsheet, ShieldCheck, X } from 'lucide-
 import type { VaultEntry } from './types';
 import { loadImportFile, skipDuplicates } from './importer';
 import type { ImportPreview } from './importer';
+import SmartImportPanel from './SmartImportPanel';
 
+const SMART_SOURCE = 'Intelligenter Import (Text / PDF)';
 const IMPORT_SOURCES = [
+  [SMART_SOURCE, 'Text, OneNote und PDF lokal analysieren und Zugangsdaten einzeln bestätigen'],
   ['Google Passwortmanager', 'CSV-Export aus Chrome bzw. Google Passwortmanager'],
   ['Password Safe', 'Verschlüsselte .db-Datenbank mit bisherigem Master-Passwort direkt auf Android öffnen oder CSV importieren'],
   ['iCloud Schlüsselbund', 'CSV-Export aus Apple Passwörter / Safari'],
@@ -194,6 +197,7 @@ export default function ImportPanel({ existing, onClose, onImport }: Props) {
             {IMPORT_SOURCES.map(([name]) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
+        {selectedSource === SMART_SOURCE ? <SmartImportPanel existing={existing} onImport={onImport} onClose={onClose} onBusy={setBusy}/> : <>
         <p className="settings-note"><strong>{selectedSource}:</strong> {IMPORT_SOURCES.find(([name]) => name === selectedSource)?.[1]}</p>
         <div className="info-panel"><ShieldCheck size={22}/><p>Die Datei wird ausschließlich lokal eingelesen. Klartextdateien werden nicht an Firebase oder einen Server übertragen. Bestätigte Einträge werden mit deinem Master-Schlüssel verschlüsselt gespeichert.</p></div>
         {selectedSource === 'Password Safe' && <div className="legacy-db-import">
@@ -249,6 +253,7 @@ export default function ImportPanel({ existing, onClose, onImport }: Props) {
         <div className="sheet-actions"><button className="secondary-btn" onClick={closeImport} disabled={busy}>Abbrechen</button>
           <button className="primary-btn" onClick={() => void importNow()} disabled={busy || toImport.length === 0 || (sourceWarnings.length > 0 && !allowPartial)}><ArrowDownToLine size={16}/> {toImport.length} sicher importieren <Check size={16}/></button>
         </div>
+        </>}
       </div>
     </section>
   </div>;

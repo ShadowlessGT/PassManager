@@ -1,0 +1,7 @@
+# Parola 0.7.16 / VC33 – Smart import
+
+- Source: current main, includes fc5fed4 mobile import selector correction.
+- Text (manual paste/clipboard), TXT and text-layer PDF support; local heuristic grouping by labels, headings, repetitions, tabs and page boundaries. Each proposal starts unselected, can be edited/deleted/added; no password invention, no automatic save. Explicit approval uses the existing encrypted vault mutation.
+- PDF.js 5.7.284 is pinned; worker bundled locally, no remote document URL or external OCR/AI endpoint. PDF limits 10 MB / 50 pages, text limit 200k characters, 200 proposals. Image-only PDFs and encrypted PDFs are not supported in this import path; existing Android photo OCR remains separate.
+- 142 app tests, 13 backend tests, 20 browser extension tests passed. Real synthetic TXT/PDF, manual text and selective edited import passed on five browser viewport sizes (320x540, 393x760, 412x915, 768x1024, 412x340). Classic CSV and source switching tested. Native clipboard and Android WebView still require device verification; browser clipboard stub was not successful and does not count as a pass. Backend dependencies installed from existing lockfile; Node 24 engine warning (functions declares Node 22). Vite bundle-size warning remains.
+- Internal Play test only until real device verification. No change to production/open-test tracks.

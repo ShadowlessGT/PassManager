@@ -85,3 +85,13 @@
   padding: 10px 12px;
   font: inherit;
 }
+
+/* Smart import: one scroll container, no hidden source controls. */
+.smart-import { display:grid; gap:12px; min-width:0; }
+.smart-import > button { width:100%; min-height:46px; white-space:normal; }
+.smart-import textarea { resize:vertical; min-height:100px; }
+.smart-import-card { display:grid; gap:9px; min-width:0; padding:13px; border:1px solid #385683; border-radius:13px; background:#172c4b; }
+.smart-import-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.smart-import-heading .icon-btn { flex-shrink:0; min-width:44px; min-height:44px; }
+.smart-import-card input { min-width:0; }
+html[data-theme="light"] .smart-import-card { background:#f2f7ff; border-color:#b8cee7; color:#173355; }
