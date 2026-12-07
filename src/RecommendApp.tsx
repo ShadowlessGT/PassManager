@@ -19,7 +19,7 @@ export default function RecommendApp({ onClose }: { onClose: () => void }) {
     } catch { setMessage(error); }
     finally { setBusy(false); }
   }
-  return <VaultModal className="overlay recommend-overlay" label={heading} onClose={onClose} freezePage>
+  return <VaultModal className="overlay recommend-overlay" label={heading} onClose={()=>{if(!busy)onClose();}} freezePage backPriority={20}>
     <section className="recommend-card">
       <button type="button" className="icon-btn recommend-close" aria-label={close} onClick={onClose}><X size={22}/></button>
       <img className="recommend-logo" src="/parola-icon.png" alt="" />

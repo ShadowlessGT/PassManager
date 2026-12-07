@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {useBackLayer} from './backNavigation';
 import type { FormEvent } from 'react';
 import { BriefcaseBusiness, Car, Folder, Gamepad2, GraduationCap, Heart, Home, Plus, ShoppingBag, Trash2, Wallet, Wifi, X, Pencil } from 'lucide-react';
 import type { VaultCategory, VaultEntry } from './types';
@@ -41,6 +42,7 @@ export default function CategoryManager({categories, entries, onOpen,onSave,onDe
     try {return window.localStorage.getItem('parola.category-layout-v1') === 'list' ? 'list' : 'tiles';}
     catch {return 'tiles';}
   });
+  useBackLayer(()=>{if(!busy){setEditing(null);setNewCategory(false);}},Boolean(newCategory||editing),20);
   const setCategoryLayout=(next:'tiles'|'list')=>{
     setLayout(next);
     try {window.localStorage.setItem('parola.category-layout-v1',next);} catch { /* presentation only */ }

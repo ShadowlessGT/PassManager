@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {useBackLayer} from './backNavigation';
 import { Check, FolderPlus, Plus } from 'lucide-react';
 import { categoryKey } from './categories';
 import type { VaultCategory } from './types';
@@ -15,6 +16,7 @@ export default function CategoryPicker({available,selected,onChange,onCreate,com
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useBackLayer(()=>{if(!busy){setAdding(false);setError('');}},adding,30);
   const choices = [...available];
   for (const value of selected) {
     if (!choices.some(item => categoryKey(item.name) === categoryKey(value)))
@@ -66,7 +68,7 @@ export default function CategoryPicker({available,selected,onChange,onCreate,com
     {adding && <div className="category-inline-create">
       <input autoFocus aria-label="Neue Kategorie" placeholder="z. B. Router, Familie ..." maxLength={70}
         value={newName} onChange={event=>setNewName(event.target.value)}
-        onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();void add();} if(event.key==='Escape'&&!busy){setAdding(false);setError('');}}}/>
+        onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();void add();} if(event.key==='Escape'&&!busy){event.preventDefault();setAdding(false);setError('');}}}/>
       <button type="button" className="secondary-btn" disabled={busy || !newName.trim()} onClick={()=>void add()}><Plus size={16}/> {busy?'Wird gespeichert...':'Erstellen'}</button>
       <button type="button" className="text-btn" disabled={busy} onClick={()=>{setAdding(false);setError('');}}>Abbrechen</button>
     </div>}

@@ -50,6 +50,7 @@ import { validateNewMasterPassword, masterPasswordStrength } from './masterPassw
 import { trackPasswordHistory } from './insights';
 import PasswordHistory from './PasswordHistory';
 import VaultModal from './VaultModal';
+import {backDestination,closeTopBackLayer,useBackLayer} from './backNavigation';
 import RecommendApp from './RecommendApp';
 import { RECOMMEND_TEXT } from './recommendI18n';
 import { useActiveLanguage as useRecommendationLanguage } from './i18n';
@@ -138,6 +139,9 @@ function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave
   const [error, setError] = useState('');
   const [showImageUpgrade, setShowImageUpgrade] = useState(false);
   const topImageInput = useRef<HTMLInputElement>(null);
+  const [advancedExpanded,setAdvancedExpanded]=useState(!simple);
+  useBackLayer(()=>{if(!saving&&(JSON.stringify(draft)===JSON.stringify({...entry,fields:entry.fields??[]})&&tagsText===(entry.tags??[]).join(', ')||window.confirm('Nicht gespeicherte Änderungen verwerfen?')))onClose();});
+  useBackLayer(()=>setShowImageUpgrade(false),!ultra&&showImageUpgrade,40);
 
   function update<K extends keyof VaultEntry>(key: K, value: VaultEntry[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -242,7 +246,8 @@ function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave
           </section>
           <div className="form-section-title">Grundinformationen</div>
           <label>Name <span className="required">*</span><input autoFocus value={draft.title} onChange={e => update('title', e.target.value)} placeholder="z. B. Netflix, Gmail, WLAN..." maxLength={120}/></label>
-          {!simple && ultra && <label>Beschreibung<input value={draft.description} onChange={e => update('description', e.target.value)} placeholder="Wofür wird dieser Zugang verwendet?"/></label>}
+          {simple&&ultra&&<button type="button" className="quick-optional-action" aria-expanded={advancedExpanded} onClick={()=>setAdvancedExpanded(v=>!v)}>{advancedExpanded?'Weitere Angaben ausblenden':'Weitere Angaben und eigene Felder'}</button>}
+          {advancedExpanded && ultra && <label>Beschreibung<input value={draft.description} onChange={e => update('description', e.target.value)} placeholder="Wofür wird dieser Zugang verwendet?"/></label>}
           <div className="form-section-title">Zugangsdaten</div>
           <label>Benutzername<input autoComplete="off" value={draft.username} onChange={e => update('username', e.target.value)} placeholder="Benutzername"/></label>
           {<label>E-Mail-Adresse<input autoComplete="off" inputMode="email" value={draft.email} onChange={e => update('email', e.target.value)} placeholder="name@beispiel.de"/></label>}
@@ -254,7 +259,7 @@ function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave
             </div>
           </label>
           <label>Homepage / URL<input value={draft.website} onChange={e => update('website', e.target.value)} placeholder="https://beispiel.de"/></label>
-          {!simple && ultra && <>
+          {advancedExpanded && ultra && <>
           <label className="check-line"><input type="checkbox" checked={Boolean(draft.keepPasswordHistory)}
             onChange={e => update('keepPasswordHistory', e.target.checked)}/>
             <span>Frühere Passwörter verschlüsselt aufbewahren (max. 10, optional)</span>
@@ -323,7 +328,7 @@ function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave
                 </button>}
             </div>
           </div>
-          {!simple && ultra && <label>Kommentare und Notizen<textarea value={draft.notes} onChange={e => update('notes', e.target.value)} rows={4} placeholder="Sicherheitsfragen, Hinweise, freie Notizen..."/></label>}
+          {advancedExpanded && ultra && <label>Kommentare und Notizen<textarea value={draft.notes} onChange={e => update('notes', e.target.value)} rows={4} placeholder="Sicherheitsfragen, Hinweise, freie Notizen..."/></label>}
           <>
           <div className="form-section-title">Bilder und Anhänge</div>
           <p className="input-help">Bilder werden mit dem Tresor verschlüsselt. Maximal 12 Bilder bis 5 MB pro Bild; große Bilder vergrößern Sicherungen.</p>
@@ -333,8 +338,7 @@ function EntryEditor({ entry, categories, people, simple, ultra, onClose, onSave
           </div>
           {!ultra && <p className="input-help">Bilder und Anhänge hinzufügen gibt es in Parola Ultra. Bereits importierte Bilder bleiben sichtbar und können entfernt werden.</p>}
           </>
-          {!simple && ultra && <label className="check-line"><input type="checkbox" checked={draft.favorite} onChange={e => update('favorite', e.target.checked)}/><span>Zu Favoriten hinzufügen</span></label>}
-          {simple && <p className="input-help">Tipp: Unter Einstellungen kannst du jederzeit in den Experten-Modus wechseln, um zusätzliche Felder zu bearbeiten.</p>}
+          <label className="check-line"><input type="checkbox" checked={draft.favorite} onChange={e => update('favorite', e.target.checked)}/><span>Zu Favoriten hinzufügen</span></label>
           {error && <p className="error-box" role="alert">{error}</p>}
           <div className="sheet-actions">
             <button type="button" className="secondary-btn" onClick={onClose}>{t('common.cancel')}</button>
@@ -549,11 +553,7 @@ export default function App() {
   useEffect(() => {
     applyResolvedAppearance(resolveAppearance(preferences.appearance, systemDark));
   }, [preferences.appearance, systemDark]);
-  useEffect(() => {
-    if (preferences.mode === 'simple' && !['vault','categories','settings','account','archive','insights'].includes(tab)) {
-      setTab('vault'); setPersonFilter(null); setCategoryFilter(null);
-    }
-  }, [preferences.mode,tab]);
+
 
   useEffect(() => {
     void readPreviousLocalVault().then(saved => setPreviousBackupAvailable(Boolean(saved))).catch(() => {});
@@ -595,10 +595,30 @@ export default function App() {
     hiddenSince.current = null;
     setKey(null); setData(null); setSalt(''); setMaster(''); setConfirm('');
     setShowRecommend(false); setShowOCR(false); setShowQuickAdd(false); setNetworkPanel(null); setWifiCandidate(null); setWifiPrefill(null); ignoredWifi.current=null;
-    setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false); setCloudLoginPassword(''); setCloudDeletePassword(''); setRestoreCandidate(null); setRestorePassword(''); restoreOwner.current=null;
+    setShowImporter(false); setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false); setCloudLoginPassword(''); setCloudDeletePassword(''); setRestoreCandidate(null); setRestorePassword(''); restoreOwner.current=null;
     setPreviewImage(null); setSelectedId(null); setEditing(null); setReveal([]); setShowExtraDetails(false); setTab('vault');
     setCategoryFilter(null); setPersonFilter(null); setQuery('');
   }
+
+  useBackLayer(()=>{if(!cloudBusy){setRestoreCandidate(null);setRestorePassword('');setCloudError('');restoreOwner.current=null;}},Boolean(restoreCandidate),20);
+  const backAction=useRef<()=>void>(()=>{});
+  backAction.current=()=>{
+    if(closeTopBackLayer())return;
+    switch(backDestination({unlocked:Boolean(dataRef.current),working:working||loading,tab,query,categoryFilter,personFilter})){
+      case 'clear-query':setQuery('');break;
+      case 'clear-filter':setCategoryFilter(null);setPersonFilter(null);break;
+      case 'vault':setTab('vault');setQuery('');break;
+      case 'lock':lockVault();break;
+      case 'minimize':void NativeApp.minimizeApp().catch(()=>{});break;
+    }
+  };
+  useEffect(()=>{
+    let disposed=false;let handle:{remove:()=>Promise<void>}|undefined;
+    void NativeApp.addListener('backButton',()=>{backAction.current();}).then(h=>{if(disposed)void h.remove();else handle=h;}).catch(()=>{});
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented&&closeTopBackLayer()){event.preventDefault();}};
+    window.addEventListener('keydown',escape);
+    return()=>{disposed=true;window.removeEventListener('keydown',escape);if(handle)void handle.remove();};
+  },[]);
 
   useEffect(() => {
     if (!data) return;
@@ -805,7 +825,7 @@ export default function App() {
   }
 
   async function toggleFavorite(entry: VaultEntry) {
-    try { await saveEntry({ ...entry, favorite: !entry.favorite, updatedAt: Date.now() }); }
+    try { await mutateVault(current=>({...current,entries:current.entries.map(value=>value.id===entry.id?{...value,favorite:!value.favorite,updatedAt:Date.now()}:value)})); }
     catch { setNotice('Änderung fehlgeschlagen'); }
   }
 
@@ -1242,6 +1262,7 @@ export default function App() {
         </header>
 
         <main>
+          {simple&&['favorites','insights','people','archive'].includes(tab)&&<button type="button" className="back-filter simple-return" onClick={()=>{setTab('vault');setQuery('');setCategoryFilter(null);setPersonFilter(null);}}><ArrowLeft size={18}/> Zurück zum Tresor</button>}
           <div className="section-head">
             <div><p className="eyebrow">{simple ? 'MEINE PASSWÖRTER' : 'ÜBERSICHT'}</p><h1>{categoryFilter || personFilter || sectionTitle}</h1>
               <p className="section-subtitle">{tab === 'account' ? 'Anmeldung, Ultra und Sicherungen an einem Ort.' : tab === 'settings' ? (simple ? 'So funktioniert dein Tresor' : 'Sicherheit und Darstellung verwalten') : simple
@@ -1253,6 +1274,7 @@ export default function App() {
 
           {tab !== 'settings' && tab !== 'insights' && (tab === 'vault' || categoryFilter || tab === 'favorites' || tab === 'people') && <div className="searchbox"><Search size={20}/><input aria-label="Einträge durchsuchen" placeholder={simple ? 'Nach einem Zugang suchen …' : 'Passwörter, Namen, E-Mails suchen...'} value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="icon-btn compact" onClick={() => setQuery('')} aria-label="Suche löschen"><X size={17}/></button>}</div>}
 
+          {tab === 'vault' && simple && <div className="simple-destinations" aria-label="Schnellzugriff"><button type="button" className="secondary-btn" onClick={()=>{setTab('favorites');setQuery('');setPersonFilter(null);setCategoryFilter(null);}}><Star size={21}/><span><strong>Favoriten</strong><small>{entries.filter(e=>e.favorite).length} markierte Zugänge</small></span><ChevronRight size={17}/></button><button type="button" className="secondary-btn" onClick={()=>{setTab('insights');setQuery('');setPersonFilter(null);setCategoryFilter(null);}}><BarChart3 size={21}/><span><strong>Statistik &amp; Sicherheit</strong><small>Passwörter prüfen</small></span><ChevronRight size={17}/></button></div>}
           {tab === 'vault' && <div className="vault-toolbar">
             {securitySummary && <button className="vault-security-link" type="button"
               onClick={()=>setTab('insights')} aria-label="Sicherheitscenter öffnen">
@@ -1271,8 +1293,9 @@ export default function App() {
                 <Plus size={17}/> Schnell speichern</button>
               <button type="button" className="quick-secondary" onClick={()=>setTab('archive')}>
                 <Archive size={17}/> Archiv / Papierkorb</button>
-              {!simple && <button type="button" className="quick-secondary" onClick={()=>setShowOCR(true)}>
-                <CameraIcon size={17}/> Aus Bild erkennen</button>}
+              <button type="button" className="quick-secondary" onClick={()=>setShowOCR(true)}>
+                <CameraIcon size={17}/> Aus Bild erkennen</button>
+              {simple&&people.length>0&&<button type="button" className="quick-secondary" onClick={()=>{setTab('people');setQuery('');setPersonFilter(null);}}><UsersRound size={17}/> Personen</button>}
             </div>
             <p className="vault-actions-note"><LockKeyhole size={15}/>
               Deine Einträge sind lokal verschlüsselt. Weitere Prüfungen findest du im Sicherheitscenter.</p>
@@ -1287,7 +1310,7 @@ export default function App() {
             </select></label>
             <button type="button" className="text-btn" onClick={() => setTab('people')}>Personen anzeigen</button>
           </div>}
-          {tab === 'insights' && <InsightsPanel data={data} onOpen={openEntry} onDeleteHistory={clearHistory}/>}
+          {tab === 'insights' && <InsightsPanel data={data} simple={simple} onOpen={openEntry} onDeleteHistory={clearHistory}/>}
                      {tab === 'archive' && <ArchivePanel vault={data}
              onRestore={id=>setEntryLocation(id,'active')}
              onTrash={id=>setEntryLocation(id,'trashed')}
@@ -1336,7 +1359,7 @@ export default function App() {
                     </button> :
                     <button className="icon-btn compact" type="button" title="Passwort kopieren" aria-label="Passwort kopieren"
                       onClick={() => void copyValue(item.password, 'Passwort', item.id, 'Passwort')} disabled={!item.password}><Copy size={19}/></button>}
-                    {!simple && <button className={'icon-btn compact ' + (item.favorite ? 'is-favorite' : '')} type="button" title="Favorit" aria-label="Favorit" onClick={() => void toggleFavorite(item)}><Star size={19} fill={item.favorite ? 'currentColor' : 'none'}/></button>}
+                    <button className={'icon-btn compact favorite-toggle ' + (item.favorite ? 'is-favorite' : '')} type="button" title={item.favorite?'Aus Favoriten entfernen':'Als Favorit markieren'} aria-label={item.favorite?'Aus Favoriten entfernen':'Als Favorit markieren'} aria-pressed={item.favorite} onClick={() => void toggleFavorite(item)}><Star size={19} fill={item.favorite ? 'currentColor' : 'none'}/></button>
                     <button className="icon-btn compact chevron" type="button" aria-label="Details" onClick={() => openEntry(item.id)}><ChevronRight size={19}/></button>
                   </div>
                 </article>
@@ -1425,14 +1448,14 @@ export default function App() {
               <div className="mode-choice" role="group" aria-label="Bedienmodus">
                 <button className={simple ? 'active' : ''} type="button" aria-pressed={simple}
                   onClick={() => setPreferences(old => ({...old,mode:'simple'}))}>
-                  <strong>{t('ui.simple')}</strong><small>Wenige Schritte und gut lesbare Texte</small>
+                  <strong>{t('ui.simple')}</strong><small>Große Bedienelemente und geführte Schritte</small>
                 </button>
                 <button className={!simple ? 'active' : ''} type="button" aria-pressed={!simple}
                   onClick={() => setPreferences(old => ({...old,mode:'expert'}))}>
-                  <strong>{t('ui.expert')}</strong><small>Alle Funktionen und weitere Einstellungen</small>
+                  <strong>{t('ui.expert')}</strong><small>Kompakte Business-Ansicht und direkte Detailsteuerung</small>
                 </button>
               </div>
-              <p className="settings-note">Die Wahl ändert nur die Darstellung. Gespeicherte Zugangsdaten bleiben immer erhalten.</p>
+              <p className="settings-note">Beide Modi bieten dieselben Funktionen entsprechend deinem Tarif. Im Einfachmodus werden Details bei Bedarf aufgeklappt. Deine gespeicherten Daten bleiben erhalten.</p>
               <div className="accessibility-options">
                 <div className="field-label">{t('ui.appearance')}</div>
                 <div className="appearance-choice theme-choice" role="group" aria-label="Hell oder Dunkel wählen">
@@ -1605,15 +1628,16 @@ export default function App() {
         </main>
       </div>
 
-      <nav className="bottom-nav" aria-label="Hauptnavigation">{NAV.filter(item => !simple || ['vault','categories','settings','account'].includes(item.id)).map(item => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id ? 'nav-item selected' : 'nav-item'} aria-label={t(NAV_TEXT[item.id])} aria-current={tab===item.id?'page':undefined} onClick={() => { setTab(item.id); setCategoryFilter(null); setPersonFilter(null); setQuery(''); }}><Icon size={21} strokeWidth={tab === item.id ? 2.5 : 1.8}/><span>{t(NAV_TEXT[item.id])}</span></button>; })}</nav>
+      <nav className="bottom-nav" aria-label="Hauptnavigation">{NAV.filter(item => !simple || ['vault','categories','settings','account'].includes(item.id)).map(item => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id || (simple&&item.id==='vault'&&['favorites','insights','people','archive'].includes(tab)) ? 'nav-item selected' : 'nav-item'} aria-label={t(NAV_TEXT[item.id])} aria-current={tab===item.id?'page':undefined} onClick={() => { setTab(item.id); setCategoryFilter(null); setPersonFilter(null); setQuery(''); }}><Icon size={21} strokeWidth={tab === item.id ? 2.5 : 1.8}/><span>{t(NAV_TEXT[item.id])}</span></button>; })}</nav>
 
       {selected && <VaultModal key={selected.id} className="overlay detail-overlay" label="Eintrag anzeigen" freezePage
-        onClose={() => { setPreviewImage(null); setSelectedId(null); }}>
+        onClose={() => { setPreviewImage(null); setSelectedId(null); setReveal([]); setShowExtraDetails(false); }}>
         <section className="sheet details-sheet" aria-label={selected.title}>
-          <header className="sheet-header"><button className="icon-btn" onClick={() => { setPreviewImage(null); setSelectedId(null); }} aria-label="Zurück"><ArrowLeft size={20}/></button><h2>Eintrag anzeigen</h2><button className="icon-btn" onClick={() => { setPreviewImage(null); if(isNetworkEntry(selected)) setNetworkPanel(selected); else setEditing(selected); setSelectedId(null); }} aria-label="Bearbeiten"><Edit3 size={19}/></button></header>
+          <header className="sheet-header"><button className="icon-btn" onClick={() => { setPreviewImage(null); setSelectedId(null); setReveal([]); setShowExtraDetails(false); }} aria-label="Zurück"><ArrowLeft size={20}/></button><h2>Eintrag anzeigen</h2><button className="icon-btn" onClick={() => { setReveal([]); setPreviewImage(null); if(isNetworkEntry(selected)) setNetworkPanel(selected); else setEditing(selected); setSelectedId(null); }} aria-label="Bearbeiten"><Edit3 size={19}/></button></header>
           <div className="detail-top"><div className="detail-avatar">{selected.images[0] ? <button className="detail-avatar-image" type="button" aria-label="Eintragsbild vergrößern" onClick={() => setPreviewImage(0)}><img src={selected.images[0]} alt=""/></button> :
               selected.icon ? <EntryIcon id={selected.icon} size={34}/> : getInitials(selected.title)}</div><h2 className="detail-entry-name">{selected.icon && <EntryIcon id={selected.icon} size={22}/>}<span>{selected.title}</span></h2>{selected.description && <p>{selected.description}</p>}<div className="tag-row">{selected.person && <span>{selected.person}</span>}{selected.categories.map(tag => <span key={tag}>{tag}</span>)}{(selected.tags??[]).map(tag=><span key={tag}>#{tag}</span>)}</div></div>
           <div className="detail-fields">
+            <button type="button" className="secondary-btn detail-favorite" aria-pressed={selected.favorite} onClick={()=>void toggleFavorite(selected)}><Star size={18} fill={selected.favorite?'currentColor':'none'}/>{selected.favorite?'Favorit entfernen':'Als Favorit markieren'}</button>
             {selected.username && <div className="detail-field"><span><UserRound size={16}/> Benutzername</span><div><strong>{selected.username}</strong><button className="icon-btn compact" onClick={() => void copyValue(selected.username, 'Benutzername', selected.id, 'Benutzername')} aria-label="Benutzername kopieren"><Copy size={18}/></button></div></div>}
             {selected.email && <div className="detail-field"><span><Mail size={16}/> E-Mail</span><div><strong>{selected.email}</strong><button className="icon-btn compact" onClick={() => void copyValue(selected.email, 'E-Mail', selected.id, 'E-Mail')} aria-label="E-Mail kopieren"><Copy size={18}/></button></div></div>}
             {selected.password && <div className="detail-field"><span><KeyRound size={16}/> Aktuelles Passwort</span><div><strong className={!reveal.includes(selected.id) ? 'masked' : 'secret-text'}>{reveal.includes(selected.id) ? selected.password : preferences.maskLength ? '\u2022'.repeat(Math.min(32,[...selected.password].length)) : '\u2022'.repeat(8)}</strong><button className="icon-btn compact" onClick={() => toggleReveal(selected.id, selected.id)} aria-label="Passwort anzeigen oder verbergen">{reveal.includes(selected.id) ? <EyeOff size={18}/> : <Eye size={18}/>}</button><button className="icon-btn compact" onClick={() => void copyValue(selected.password, 'Passwort', selected.id, 'Passwort')} aria-label="Passwort kopieren"><Copy size={18}/></button></div></div>}

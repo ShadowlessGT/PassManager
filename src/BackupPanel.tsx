@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {useBackLayer} from './backNavigation';
 import type { ChangeEvent, FormEvent } from 'react';
 import { ArrowDownToLine, ArrowUpToLine, FileLock2, ShieldCheck, X } from 'lucide-react';
 import { decryptVault, deriveVaultKey } from './crypto';
@@ -24,6 +25,7 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  useBackLayer(()=>{if(!busy)onClose();});
   async function readBackup(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';

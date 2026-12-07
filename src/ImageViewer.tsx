@@ -8,7 +8,7 @@ export default function ImageViewer({ images, initialIndex, onClose }: {
   const [index, setIndex] = useState(initialIndex);
   const [zoom, setZoom] = useState(1);
   const changeImage = (next: number) => { setIndex(next); setZoom(1); };
-  return <VaultModal className="image-viewer-modal" label="Bild vergrößern" onClose={onClose}>
+  return <VaultModal className="image-viewer-modal" label="Bild vergrößern" onClose={onClose} backPriority={40}>
     <header className="image-viewer-header">
       <button className="icon-btn" type="button" onClick={onClose} aria-label="Bild schließen"><ArrowLeft size={22}/></button>
       <strong>Bild {index+1} / {images.length}</strong>

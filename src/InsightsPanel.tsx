@@ -6,6 +6,7 @@ import { PasswordStatistics, SecurityOverview } from './PasswordStatistics';
 
 type Props = {
   data: VaultData;
+  simple?:boolean;
   onOpen: (id: string) => void;
   onDeleteHistory: (id: string) => Promise<void>;
 };
@@ -27,14 +28,15 @@ function Stat({ name, amount, icon: Icon }: { name: string; amount: number; icon
   return <article className="insight-stat"><div className="insight-stat-header"><span>{name}</span><Icon size={18}/></div><strong>{amount}</strong></article>;
 }
 
-export default function InsightsPanel({ data, onOpen, onDeleteHistory }: Props) {
+export default function InsightsPanel({ data, simple=false, onOpen, onDeleteHistory }: Props) {
   const stats = useMemo(() => calculateInsights(data), [data]);
   const [mode, setMode] = useState<'overview' | 'security' | 'statistics' | 'history'>('security');
   const recentHistory = useMemo(() => data.entries.filter(e => !e.lifecycle && visiblePreviousPasswords(e).length > 0)
     .sort((a, b) => (b.passwordHistory?.at(-1)?.replacedAt ?? 0) - (a.passwordHistory?.at(-1)?.replacedAt ?? 0)), [data]);
   const duplicateEntries = new Set(stats.security.reusedGroups.flatMap(g => g.entryIds));
   const vulnerable = data.entries.filter(e => !e.lifecycle && duplicateEntries.has(e.id));
-  return <div className="insights-layout">
+  return <div className={simple?"insights-layout insights-simple":"insights-layout"}>
+    {simple&&<p className="settings-note insights-guide">Hier siehst du, wie sicher deine Passwörter sind und wie du sie verbessern kannst. Wähle einen Bereich für weitere Details.</p>}
     <div className="insight-tabs" role="tablist" aria-label="Statistiken">
       {([{id:'overview',label:'Nutzung'}, {id:'security',label:'Sicherheit'}, {id:'statistics',label:'Statistik'}, {id:'history',label:'Historie'}] as const).map(t =>
         <button key={t.id} type="button" role="tab" aria-selected={mode === t.id} className={mode === t.id ? 'selected' : ''} onClick={() => setMode(t.id)}>{t.label}</button>)}

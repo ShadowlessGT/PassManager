@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import {useBackLayer} from './backNavigation';
 
 /** Native modal top layer makes everything outside the dialog inert, including
  * keyboard focus. The root dialog also freezes the underlying page at its
  * current scroll position, independently of Android WebView scroll chaining. */
-export default function VaultModal({ children, label, className, onClose, freezePage = false }: {
-  children: ReactNode; label: string; className: string; onClose: () => void; freezePage?: boolean;
+export default function VaultModal({ children, label, className, onClose, freezePage = false, backPriority=10 }: {
+  children: ReactNode; label: string; className: string; onClose: () => void; freezePage?: boolean; backPriority?:number;
 }) {
+  useBackLayer(onClose,true,backPriority);
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;

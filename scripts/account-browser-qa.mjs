@@ -21,6 +21,7 @@ import {encryptVault,decryptVault,deriveVaultKey,newSalt} from '/src/crypto';
 import {savePreferences,loadPreferences} from '/src/preferences';
 import {applyLanguage} from '/src/i18n';
 import {cloudUid,cloudDownload} from '/src/cloud';
+import {App as NativeApp} from '@capacitor/app';
 const master='Synthetic QA vault master 2026';
 const email='qa-account@example.test';
 const query=s=>document.querySelector(s);
@@ -30,6 +31,7 @@ const click=el=>{check(el,'button missing');flushSync(()=>el.click());};
 const set=(el,value)=>{check(el,'field missing');flushSync(()=>{Object.getOwnPropertyDescriptor(el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));});};
 const wait=async(fn,label)=>{for(let i=0;i<400&&!fn();i++)await new Promise(r=>setTimeout(r,25));check(fn(),label+(query('.error-box')?' (UI error: '+query('.error-box').textContent+')':''));};
 const phase=new URLSearchParams(location.search).get('phase')||'first';
+const back=async()=>{flushSync(()=>NativeApp.qaBack());await new Promise(r=>setTimeout(r,60));};
 const run=async()=>{
  applyLanguage('de');
  const existing=await readLocalVault();
@@ -80,6 +82,32 @@ const run=async()=>{
    check(!query('.cloud-login input[type=email]')&&!button('Mit Google anmelden'),'settings has no duplicate login');
    click(query('nav button[aria-label="Konto"]'));
    check(query('.account-profile').textContent.includes(email),'same session after nav');
+   await back();check(!!query('.vault-landing'),'system back from account to vault');
+   check(!!query('.simple-destinations'),'simple favorites and stats visible');
+   click(query('.entry-actions .favorite-toggle'));
+   await wait(()=>query('.entry-actions .favorite-toggle')?.getAttribute('aria-pressed')==='true','favorite saved');
+   click(Array.from(document.querySelectorAll('.simple-destinations button'))[0]);
+   check(!!query('.entry-open'),'favorite entry visible in simple mode');
+   click(query('.entry-open'));await wait(()=>!!query('dialog.detail-overlay[open]'),'details opened');
+   click(query('.detail-avatar-image'));await wait(()=>!!query('dialog.image-viewer-modal[open]'),'nested image opened');
+   await back();check(!query('dialog.image-viewer-modal')&&!!query('dialog.detail-overlay[open]'),'back closes image only');
+   await back();check(!query('dialog.detail-overlay')&&!!query('.entry-open'),'back closes details only');
+   await back();check(!!query('.vault-landing'),'back returns to vault');
+   click(Array.from(document.querySelectorAll('.simple-destinations button'))[1]);
+   check(!!query('.insights-simple')&&!!button('Statistik'),'simple statistics accessible');
+   await back();check(!!query('.vault-landing'),'back from statistics');
+   click(query('button[aria-label="Neuen Eintrag hinzufügen"]'));
+   check(!!button('Weitere Angaben'),'advanced entry available in simple mode');
+   await back();check(!query('.quick-sheet'),'back closes quick add');
+   click(query('nav button[aria-label="Kategorien"]'));click(query('.category-view-btn'));
+   check(!!query('.back-filter'),'category filter active');await back();check(!!query('.category-manager'),'back clears category filter');
+   click(button('Kategorie erstellen'));check(!!query('.category-edit-sheet'),'category editor');await back();check(!query('.category-edit-sheet'),'back closes category editor');
+   await back();check(!!query('.vault-landing'),'back to vault');
+   click(query('nav button[aria-label="Einstellungen"]'));click(Array.from(document.querySelectorAll('.mode-choice button'))[1]);
+   check(!!query('.expert-ui')&&query('.bottom-nav').querySelectorAll('button').length===6,'expert direct navigation');
+   click(query('nav button[aria-label="Favoriten"]'));check(!!query('.entry-open'),'same favorite in expert');
+   click(query('nav button[aria-label="Einstellungen"]'));click(Array.from(document.querySelectorAll('.mode-choice button'))[0]);
+   check(!!query('.simple-ui'),'switch back to simple');
  }else{
    check(cloudUid(),'simulated session survived document reload');
    click(button('Sicherung laden'));
@@ -107,7 +135,10 @@ run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.po
  writeFileSync(join(dir,'index.html'),'<!doctype html><meta charset="utf-8"><pre id="result">NOT_RUN</pre><iframe id="qa" style="border:0;width:393px;height:760px" src="test.html?phase=first"></iframe><script>const results={};addEventListener("message",e=>{if(e.data.id){results[e.data.id]=e.data.result;document.getElementById("result").textContent=JSON.stringify(results);if(e.data.id==="first"&&e.data.result==="PASS"){const f=document.getElementById("qa");f.style.width="320px";f.style.height="540px";f.src="test.html?phase=reload";}else fetch("/__result",{method:"POST",body:JSON.stringify(results)})}});</script>');
  const built=join(dir,'dist');
  // Test-only adapters: no Firebase connection, no real account, no external request.
- const mocks={cloud:`
+ const mocks={nativeApp:`
+ const listeners=new Map();
+ export const App={addListener:async(name,cb)=>{const set=listeners.get(name)||new Set();set.add(cb);listeners.set(name,set);return {remove:async()=>set.delete(cb)}},qaBack:()=>listeners.get('backButton')?.forEach(cb=>cb({canGoBack:false})),minimizeApp:async()=>{},getInfo:async()=>({version:'0.7.20',build:'37'}),getState:async()=>({isActive:true})};
+ `,cloud:`
  export const cloudConfigured=true;
  const callbacks=new Set();
  const update=()=>callbacks.forEach(f=>f(cloudEmail(),cloudUid()));
@@ -129,7 +160,7 @@ run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.po
  export async function redeemGiftCode(){throw Error('not tested')}
  export async function adminCreateCodes(){throw Error('not tested')}
  `};
- const mockPlugin={name:'isolated-account-ui-fixture',enforce:'pre',resolveId(id){for(const key of Object.keys(mocks))if(id==='./'+key||id==='/src/'+key)return 'virtual:qa-'+key;},load(id){if(id.startsWith('virtual:qa-'))return mocks[id.slice(11)];}};
+ const mockPlugin={name:'isolated-account-ui-fixture',enforce:'pre',resolveId(id){if(id==='@capacitor/app')return 'virtual:qa-nativeApp';for(const key of Object.keys(mocks))if(id==='./'+key||id==='/src/'+key)return 'virtual:qa-'+key;},load(id){if(id.startsWith('virtual:qa-'))return mocks[id.slice(11)];}};
  await build({configFile:false,root,base:'./',plugins:[mockPlugin,react()],logLevel:'error',build:{target:'es2022',outDir:built,emptyOutDir:true,rollupOptions:{input:{index:join(dir,'index.html'),test:join(dir,'test.html')}}}});
  const relative=dir.slice(root.length+1).replaceAll('\\','/');
  let done;

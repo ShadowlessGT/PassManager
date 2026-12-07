@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {useBackLayer} from './backNavigation';
 import type { FormEvent } from 'react';
 import { Check, Eye, EyeOff, KeyRound, Pencil, Sparkles, X } from 'lucide-react';
 import { blankEntry } from './types';
@@ -24,6 +25,7 @@ export default function QuickAdd({ onClose, onSave, onCreateCategory, onAdvanced
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useBackLayer(()=>{if(!busy&&(!(title||username||password)||window.confirm('Nicht gespeicherten Eintrag verwerfen?')))onClose();});
   function entry(): VaultEntry {
     return { ...blankEntry(), title: title.trim(), username: username.trim(), password, categories: selectedCategories,
       passwordChangedAt: password ? Date.now() : undefined };
@@ -58,7 +60,7 @@ export default function QuickAdd({ onClose, onSave, onCreateCategory, onAdvanced
         </button>}
         {(!simple || showCategories) && <CategoryPicker compact available={categories} selected={selectedCategories} onCreate={onCreateCategory} onChange={setSelectedCategories}/>}
         {error && <p className="error-box" role="alert">{error}</p>}
-        <div className="sheet-actions">{!simple && <button type="button" className="secondary-btn" onClick={() => { onAdvanced(entry()); onClose(); }}><Pencil size={16}/> Mehr Felder</button>}<button type="submit" className="primary-btn" disabled={busy}><Check size={18}/> {simple ? 'Passwort speichern' : 'Sicher speichern'}</button></div>
+        <div className="sheet-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => { onAdvanced(entry()); onClose(); }}><Pencil size={16}/> {simple?'Weitere Angaben':'Mehr Felder'}</button><button type="submit" className="primary-btn" disabled={busy}><Check size={18}/> {simple ? 'Passwort speichern' : 'Sicher speichern'}</button></div>
       </form>
     </section>
   </div>;

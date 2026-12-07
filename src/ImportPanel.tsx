@@ -1,3 +1,4 @@
+import {useBackLayer} from './backNavigation';
 import { useEffect, useRef, useState } from 'react';
 import {
   nativePasswordSafeSupported, openEncryptedPasswordSafe, mapPasswordSafeDatabase,
@@ -58,6 +59,7 @@ export default function ImportPanel({ existing, onClose, onImport }: Props) {
     sourceSession.current = null;
   }, []);
 
+  useBackLayer(closeImport);
   function closeImport() {
     if (busy) return;
     if (sourceSession.current) void finishPasswordSafeImport().catch(() => {});

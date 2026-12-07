@@ -1,3 +1,4 @@
+import {useBackLayer} from './backNavigation';
 import { useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Camera } from '@capacitor/camera';
@@ -13,6 +14,7 @@ export default function OcrCapture({onClose,onReview}: {onClose:()=>void;onRevie
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showRaw, setShowRaw] = useState(false);
+  useBackLayer(()=>{if(!busy)onClose();});
   const isNative = Capacitor.isNativePlatform();
 
   async function analyze(source: 'gallery'|'camera') {

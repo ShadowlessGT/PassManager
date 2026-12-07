@@ -120,3 +120,25 @@ html[data-theme="light"] .account-layout .cloud-login select {background:#f2f6fb
 .account-danger[open] {display:grid;gap:10px;}
 .account-danger .danger-btn {max-width:100%;white-space:normal;}
 .account-layout .error-box {margin-top:12px;}
+
+/* Same features, different density and guidance. */
+.simple-destinations {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px;}
+.simple-destinations>button {display:flex;align-items:center;text-align:left;gap:7px;min-width:0;min-height:64px;padding:10px 8px;white-space:normal;}
+.simple-destinations>button>svg {flex-shrink:0;}
+.simple-destinations>button>span {display:grid;min-width:0;flex:1;gap:3px;overflow-wrap:anywhere;}
+.simple-destinations strong {font-size:14px;line-height:1.2;}
+.simple-destinations small {font-size:11px;line-height:1.25;font-weight:400;}
+.simple-return {margin-bottom:10px;}
+.simple-ui .entry-actions .favorite-toggle {min-width:40px;min-height:44px;}
+.simple-ui .entry-actions .chevron {display:none;}
+.simple-ui .entry-actions {gap:3px;}
+.expert-ui .entry-card {padding:8px 10px;border-radius:10px;gap:8px;}
+.expert-ui .entry-open {min-height:54px;}
+.expert-ui .entry-text strong {font-size:15px;}
+.expert-ui .entry-actions .icon-btn {min-width:34px;min-height:36px;}
+.expert-ui .settings-card {border-radius:11px;}
+.expert-ui .section-head h1 {letter-spacing:-.7px;}
+.insights-simple .insight-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.insights-simple .insight-tabs button {min-height:44px;white-space:normal;}
+.insights-guide {margin:0 0 10px;}
+@media(max-width:360px){.simple-destinations {grid-template-columns:1fr;}.simple-ui .entry-actions .simple-copy-btn {font-size:0;min-width:40px;padding:8px;}.simple-ui .entry-actions .simple-copy-btn svg {width:20px;height:20px;}}

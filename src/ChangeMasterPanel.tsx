@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {useBackLayer} from './backNavigation';
 import type { FormEvent } from 'react';
 import { KeyRound, ShieldAlert, X } from 'lucide-react';
 import { validateNewMasterPassword } from './masterPassword';
@@ -14,6 +15,7 @@ export default function ChangeMasterPanel({ onClose, onChange }: Props) {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useBackLayer(()=>{if(!busy)onClose();});
 
   async function submit(event: FormEvent) {
     event.preventDefault();
