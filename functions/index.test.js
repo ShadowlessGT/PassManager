@@ -7,6 +7,7 @@ function mock() {
   const actions = [];
   const db = {
     doc: path => ({
+      collection: () => ({ get: async () => ({ docs: [] }) }),
       get: async () => ({ exists: false }),
       delete: async () => { actions.push('delete:' + path); }
     }),
@@ -38,7 +39,22 @@ test('missing identity cannot trigger deletion', async () => {
 });
 test('failed data cleanup must not delete login identity', async () => {
   let authDeleted = false;
-  const db = { doc: () => ({ delete: async () => { throw new Error('Firestore offline'); } }) };
+  const db = { doc: () => ({ collection: () => ({ get: async () => { throw new Error('Firestore offline'); } }) }) };
   await assert.rejects(removeOwnAccount('tester', db, { deleteUser: async () => { authDeleted = true; } }), /Firestore offline/);
   assert.equal(authDeleted, false);
+});
+
+test('generation cleanup precedes parent deletion', async () => {
+  const {db,auth,actions}=mock();
+  const original=db.doc;
+  db.doc=path=>{
+    const ref=original(path);
+    if(path==='vaults/tester') ref.collection=()=>({get:async()=>({docs:[
+      {ref:{delete:async()=>actions.push('delete:generation')}}
+    ]})});
+    return ref;
+  };
+  await removeOwnAccount('tester',db,auth);
+  assert.equal(actions[0],'delete:generation');
+  assert.equal(actions[1],'delete:vaults/tester');
 });

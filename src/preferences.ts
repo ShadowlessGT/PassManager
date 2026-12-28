@@ -67,7 +67,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   selfDestructEnabled: false,
   selfDestructMaxAttempts: 10,
   showRemainingAttempts: false,
-  autoSnapshotEnabled: false,
+  autoSnapshotEnabled: true,
   autoSnapshotIntervalMs: 24 * 60 * 60 * 1000,
   autoSnapshotRetention: 10,
   accentColor: 'blue',
@@ -103,7 +103,7 @@ export function normalizePreferences(raw: unknown): UserPreferences {
     selfDestructMaxAttempts: [5, 10, 15, 20].includes(source.selfDestructMaxAttempts ?? 0)
       ? source.selfDestructMaxAttempts! : DEFAULT_PREFERENCES.selfDestructMaxAttempts,
     showRemainingAttempts: source.showRemainingAttempts === true,
-    autoSnapshotEnabled: source.autoSnapshotEnabled === true,
+    autoSnapshotEnabled: source.autoSnapshotEnabled !== false,
     autoSnapshotIntervalMs: SNAPSHOT_INTERVALS.some(option=>option.value===source.autoSnapshotIntervalMs)
       ? source.autoSnapshotIntervalMs! : DEFAULT_PREFERENCES.autoSnapshotIntervalMs,
     autoSnapshotRetention: Number.isInteger(source.autoSnapshotRetention) &&

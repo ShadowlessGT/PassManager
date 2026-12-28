@@ -86,7 +86,7 @@ run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.po
  export async function cloudSignOut(){localStorage.removeItem('qa-session');update()}
  export const cloudHasGoogleProvider=()=>true;
  export const cloudDeleteAccount=async()=>{throw Error('not tested')};
- export async function cloudDownload(uid){if(uid!==cloudUid())throw Error('wrong account');return JSON.parse(localStorage.getItem('qa-backup')||'null')}
+ export async function cloudGenerations(uid){if(uid!==cloudUid())throw Error();return []}\n export async function cloudDownload(uid){if(uid!==cloudUid())throw Error('wrong account');return JSON.parse(localStorage.getItem('qa-backup')||'null')}
  export async function cloudUpload(env,revision,uid){if(uid!==cloudUid())throw Error('wrong account');localStorage.setItem('qa-backup',JSON.stringify(env))}
  `,license:`
  export async function cachedLicense(){return null}

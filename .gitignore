@@ -429,6 +429,7 @@ FodyWeavers.xsd
 
 # PassManager build outputs
 dist/
+recovery-dist/
 android/.gradle/
 android/.idea/
 android/**/build/

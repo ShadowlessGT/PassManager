@@ -1,3 +1,7 @@
+import {StorageStatus} from './StorageStatus';
+import {readCloudState,writeCloudState,verifiedCloudState} from './backupStatus';
+import { inspectLocalVault } from './storage';
+import { listReplicas, saveReplica, purgeReplicas } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import {
@@ -405,6 +409,8 @@ export default function App() {
   const [cloudDeletePassword, setCloudDeletePassword] = useState('');
   const ultra=!!cloudAccountUid&&licenseState?.uid===cloudAccountUid&&licenseState.grant.active===true&&(licenseState.grant.expiresAt===null||licenseState.grant.expiresAt>Date.now());
   const [cloudBusy, setCloudBusy] = useState(false);
+  const [backupStatusVersion,setBackupStatusVersion]=useState(0);
+  const autoCloudQueue=useRef<Promise<void>>(Promise.resolve());
   const [cloudError, setCloudError] = useState('');
   const [cloudErrorSection,setCloudErrorSection] = useState<'account'|'backup'|'delete'>('account');
   const restoreOwner=useRef<string|null>(null);
@@ -429,6 +435,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const dataRef = useRef<VaultData | null>(null);
   const writes = useRef<Promise<void>>(Promise.resolve());
+  const persistedEnvelope = useRef<EncryptedEnvelope|null>(null);
   const lastActivity = useRef(Date.now());
   const hiddenSince = useRef<number | null>(null);
   const autoUnlockAttempted = useRef(false);
@@ -560,8 +567,13 @@ export default function App() {
 
   useEffect(() => {
     void readPreviousLocalVault().then(saved => setPreviousBackupAvailable(Boolean(saved))).catch(() => {});
-    void readLocalVault().then(saved => setHasVault(Boolean(saved)))
-      .catch(() => {setStorageFailed(true);setGateError('Lokaler Speicher konnte nicht geöffnet werden.');})
+    void Promise.all([inspectLocalVault(), listReplicas()]).then(([state, replicas]) => {
+      setHasVault(state !== 'fresh' || replicas.length > 0);
+      if (state === 'corrupt' || state === 'recovery' || (state === 'fresh' && replicas.length > 0)) {
+        setStorageFailed(true);
+        setGateError('Tresordaten sind vorhanden oder beschädigt. Bitte den Notfallzugriff verwenden.');
+      }
+    }).catch(() => {setStorageFailed(true);setGateError('Lokaler Speicher konnte nicht geöffnet werden.');})
       .finally(() => setLoading(false));
     void deviceUnlockSupported().then(setDeviceSupported).catch(() => setDeviceSupported(false));
     void biometricIsEnabled().then(setDeviceEnabled).catch(() => setDeviceEnabled(false));
@@ -708,6 +720,7 @@ export default function App() {
             setFailedCount(attempts);
             if (shouldSelfDestruct(true, preferences.selfDestructMaxAttempts, attempts)) {
               await writes.current; // No earlier in-flight write may recreate a deleted vault.
+              await purgeReplicas();
               await clearLocalVault();
               try { await disableDeviceUnlock(); } catch { /* obsolete device key cannot decrypt a deleted vault */ }
               resetFailedUnlocks();
@@ -725,8 +738,14 @@ export default function App() {
           }
           throw reason;
         }
+        if(clear.entries.length && (await listReplicas()).length===0) {
+          try { await saveReplica(stored); }
+          catch { setNotice('Native Sicherung fehlgeschlagen. Speicher pruefen.'); }
+        }
       } else clear = newVault();
-      if (!stored) await createLocalVault(await encryptVault(clear, derived, vaultSalt));
+      const opened = stored ?? await encryptVault(clear, derived, vaultSalt);
+      if (!stored) await createLocalVault(opened);
+      persistedEnvelope.current=opened;
       resetFailedUnlocks();
       setFailedCount(0);
       hiddenSince.current = null;
@@ -745,6 +764,7 @@ export default function App() {
       if (!stored) throw new Error('Kein Tresor vorhanden.');
       const derived = await unlockWithDevice();
       const clear = await decryptVault(stored, derived);
+      persistedEnvelope.current=stored;
       resetFailedUnlocks();
       setFailedCount(0);
       hiddenSince.current = null;
@@ -763,11 +783,37 @@ export default function App() {
       if (!current || !activeKey || !activeSalt) throw new Error('Tresor ist gesperrt.');
       const next = transform(current);
       const encrypted = await encryptVault(next, activeKey, activeSalt);
-      await writeLocalVault(encrypted);
+      if(!persistedEnvelope.current) throw new Error('Tresorstatus fehlt. Bitte erneut öffnen.');
+      await writeLocalVault(encrypted,persistedEnvelope.current);
+      persistedEnvelope.current=encrypted;
+      if (next.entries.length > 0) {
+        try { await saveReplica(encrypted); }
+        catch { setNotice('Tresor gespeichert. Native Zusatzsicherung fehlgeschlagen. Speicher prüfen.'); }
+      }
       if (preferences.autoSnapshotEnabled) {
         // Snapshot errors must never undo a successfully encrypted credential edit.
         try { await saveLocalSnapshot(encrypted,preferences.autoSnapshotRetention,preferences.autoSnapshotIntervalMs); }
         catch { setNotice('Eintrag gespeichert, aber lokale Zusatzsicherung fehlgeschlagen.'); }
+      }
+      const uid=cloudUid();
+      if(uid && next.entries.length && readCloudState(uid).enabled) {
+        autoCloudQueue.current=autoCloudQueue.current.catch(()=>{}).then(async()=>{
+          const state=readCloudState(uid);
+          if(cloudUid()!==uid || !state.enabled || !state.revision) return;
+          const remote=await cloudDownload(uid);
+          if(vaultRevision(remote)!==state.revision) throw new Error('CLOUD_CONFLICT');
+          const backup=await encryptVault(backupData(next,preferences,false),activeKey,activeSalt);
+          if(!readCloudState(uid).enabled || cloudUid()!==uid) return;
+          await cloudUpload(backup,state.revision,uid);
+          const verified=await cloudDownload(uid);
+          if(vaultRevision(verified)!==vaultRevision(backup) || !verified) throw new Error('Cloud verification failed');
+          writeCloudState(uid,verifiedCloudState(verified,next.entries.length,true));
+          setBackupStatusVersion(v=>v+1);
+        }).catch(()=>{
+          try { writeCloudState(uid,{...readCloudState(uid),error:true}); } catch { /* Status storage unavailable. */ }
+          setBackupStatusVersion(v=>v+1);
+          setNotice('Automatische Cloud-Sicherung fehlgeschlagen. Bitte Sicherungsstatus prüfen.');
+        });
       }
       // Locking the UI must not be undone by a pending write.
       if (dataRef.current !== null) { dataRef.current = next; setData(next); }
@@ -1025,7 +1071,11 @@ export default function App() {
     const newVaultSalt = newSalt();
     const nextKey = await deriveVaultKey(next, newVaultSalt);
     const replacement = await encryptVault(clear, nextKey, newVaultSalt);
+    await saveReplica(replacement);
     await replaceVaultAfterPasswordChange(replacement);
+    persistedEnvelope.current=replacement;
+    let replicaCleanupFailed = false;
+    try { await purgeReplicas(newVaultSalt); } catch { replicaCleanupFailed = true; }
     // Current UI is now bound to the new key, even if removing an obsolete
     // biometric key fails afterward.
     dataRef.current = clear;
@@ -1037,7 +1087,7 @@ export default function App() {
     setDeviceEnabled(false);
     resetFailedUnlocks();
     setFailedCount(0);
-    setNotice('Master-Passwort geändert. Biometrie erneut aktivieren und Sicherung aktualisieren.');
+    setNotice(replicaCleanupFailed ? 'Native Sicherungen konnten nicht vollstaendig bereinigt werden.' : 'Master-Passwort geaendert. Biometrie erneut aktivieren und Sicherung aktualisieren.');
   }
 
   async function toggleDevice() {
@@ -1096,6 +1146,7 @@ export default function App() {
       await writes.current;
       const latest=dataRef.current, uid=cloudUid();
       if(!latest||!key||!uid)throw new Error('Kein lokaler Tresor oder Konto.');
+      if(!latest.entries.length) throw new Error('Leere Tresore werden nicht in die Cloud gesichert.');
       const payload=backupData(latest,preferences,false);
       const stored=await encryptVault(payload,key,salt);
       if(stored.ciphertext.length>=900000)throw new Error('CLOUD_TOO_LARGE');
@@ -1103,12 +1154,20 @@ export default function App() {
       if(previous){
         try {
           const old=await decryptVault(previous,key);
-          if(JSON.stringify(old)===JSON.stringify(payload)){setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;}
+          if(JSON.stringify(old)===JSON.stringify(payload)){
+            writeCloudState(uid,verifiedCloudState(previous,latest.entries.length,readCloudState(uid).enabled));
+            setBackupStatusVersion(v=>v+1);
+            setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;
+          }
         }catch{/* Different master password or earlier backup; never silently overwrite. */}
         if(!window.confirm('Vorhandene Cloud-Sicherung durch diesen Tresor ohne Bilder ersetzen? Ältere Cloud-Bilder und Änderungen anderer Geräte werden dabei nicht übernommen. Bitte wichtige Bilder zuvor als vollständige .parola-Datei sichern.'))return;
       }
       if(!dataRef.current||cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
       await cloudUpload(stored,vaultRevision(previous),uid);
+      const verified=await cloudDownload(uid);
+      if(!verified || vaultRevision(verified)!==vaultRevision(stored)) throw new Error('Cloud verification failed');
+      writeCloudState(uid,verifiedCloudState(verified,latest.entries.length,readCloudState(uid).enabled));
+      setBackupStatusVersion(v=>v+1);
       setNotice('Deine verschlüsselte Sicherung wurde gespeichert.');
     } catch (error) {
       setCloudError(cloudFailure(error,'upload'));
@@ -1147,6 +1206,7 @@ export default function App() {
       await disableDeviceUnlock();
       setDeviceEnabled(false);
       if(!dataRef.current||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
+      if(verified.entries.length) await saveReplica(replacement);
       await replaceVaultWithVerifiedCloudCopy(replacement);
       if(restoreSettings&&verified.backupSettings)setPreferences(p=>applyBackupSettings(p,verified.backupSettings));
       setPreviousBackupAvailable(true);
@@ -1395,6 +1455,20 @@ export default function App() {
             <LicensePanel key={cloudAccountUid??'signed-out'} accountUid={cloudAccountUid} grant={licenseState?.uid===cloudAccountUid?licenseState?.grant:undefined} checking={licenseChecking} onAccount={()=>window.scrollTo({top:0,behavior:'smooth'})}/>
             <section className="settings-card">
               <div className="settings-heading"><span className="settings-icon cloud"><Cloud size={22}/></span><div><h2>Sicherungen &amp; Gerätewechsel</h2><p>Wähle, wo und in welchem Format du sichern möchtest.</p></div></div>
+              {cloudAccountUid&&<div className="info-panel" data-status-version={backupStatusVersion}>
+                <div>
+                  <p>Letzte verifizierte Cloud-Sicherung: {readCloudState(cloudAccountUid).savedAt
+                    ? new Date(readCloudState(cloudAccountUid).savedAt).toLocaleString() : 'Keine auf diesem Geraet bestaetigt'}</p>
+                  <p>Gesicherte Eintraege: {readCloudState(cloudAccountUid).count}</p>
+                  {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
+                  <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
+                    disabled={!readCloudState(cloudAccountUid).revision}
+                    onChange={e=>{try{writeCloudState(cloudAccountUid,{...readCloudState(cloudAccountUid),enabled:e.target.checked});setBackupStatusVersion(v=>v+1);}
+                    catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
+                    Automatische Cloud-Sicherung aktivieren</label>
+                  <p>Bitte zuerst eine Cloud-Sicherung manuell erstellen und pruefen.</p>
+                </div>
+              </div>}
               <div className="cloud-login">
                 <label>Speicherziel<select value={backupTarget} disabled={cloudBusy} onChange={e=>setBackupTarget(e.target.value as typeof backupTarget)}>
                   <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
@@ -1531,6 +1605,7 @@ export default function App() {
               <button className="outline-btn" type="button" onClick={lockVault}><LogOut size={17}/> Tresor jetzt sperren</button>
             </section>
 
+            <StorageStatus revision={data} entryCount={entries.length}/>
             <SecurityOptions preferences={preferences} onChange={next => {
               if (next.selfDestructEnabled !== preferences.selfDestructEnabled) { resetFailedUnlocks(); setFailedCount(0); }
               setPreferences(next);

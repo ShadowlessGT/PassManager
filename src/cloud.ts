@@ -2,7 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 
@@ -82,6 +82,11 @@ export async function cloudUpload(envelope: EncryptedEnvelope, expectedRevision:
     const revision = current ? current.nonce + ':' + current.updatedAt : null;
     if (revision !== expectedRevision) throw new Error('CLOUD_CONFLICT');
     if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+    if (current) {
+      // Preserve the prior encrypted envelope in the same transaction.
+      const generation = doc(collection(ref, 'generations'), crypto.randomUUID());
+      transaction.set(generation, {envelope:current, updatedAt:serverTimestamp()});
+    }
     transaction.set(ref, { envelope, updatedAt: serverTimestamp() });
   });
 }
@@ -96,6 +101,16 @@ export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelo
   const envelope = snapshot.data().envelope as EncryptedEnvelope;
   if (!envelope || envelope.v !== 1 || typeof envelope.ciphertext !== 'string') throw new Error('Ungültige Cloud-Daten.');
   return envelope;
+}
+
+export async function cloudGenerations(expectedUid:string):Promise<{id:string; envelope:EncryptedEnvelope; createdAt:number}[]> {
+  await auth?.authStateReady();
+  const uid=requireCloudUser();
+  if(uid!==expectedUid) throw new Error('ACCOUNT_CHANGED');
+  const result=await getDocsFromServer(query(collection(db!,'vaults',uid,'generations'),orderBy('updatedAt','desc'),limit(30)));
+  if(cloudUid()!==uid) throw new Error('ACCOUNT_CHANGED');
+  return result.docs.map(d=>({id:d.id,envelope:d.data().envelope as EncryptedEnvelope,
+    createdAt:d.data().updatedAt?.toMillis?.() ?? 0}));
 }
 
 export function onCloudEmailChange(callback: (email: string | null, uid: string | null) => void): () => void {
@@ -133,6 +148,9 @@ export async function cloudDeleteAccount(accountPassword: string): Promise<void>
   if (entitlement.exists()) throw new Error('SERVER_CLEANUP_REQUIRED: Premium-Berechtigung vorhanden.');
   // The account is deleted LAST, so a failed Firestore operation can be retried
   // with the existing Firebase credentials. All documents are scoped to this UID.
+  // Firestore does not delete subcollections with their parent.
+  const generations=await getDocsFromServer(collection(db,'vaults',uid,'generations'));
+  for(const generation of generations.docs) await deleteDoc(generation.ref);
   await deleteDoc(doc(db, 'vaults', uid));
 
   await deleteUser(user);

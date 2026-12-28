@@ -12,7 +12,15 @@ function connect(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
     };
-    request.onsuccess = () => resolve(request.result);
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('Tresorspeicher ist durch einen anderen Prozess blockiert.'));
+    };
+    request.onsuccess = () => {
+      if (blocked) request.result.close();
+      else resolve(request.result);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -39,8 +47,30 @@ export async function readLocalVault(): Promise<EncryptedEnvelope | null> {
   return (await transaction('readonly', store => store.get(KEY))) ?? null;
 }
 
-export async function writeLocalVault(envelope: EncryptedEnvelope): Promise<void> {
-  await transaction('readwrite', store => store.put(envelope, KEY));
+export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope): Promise<void> {
+  if (!expected) {
+    await transaction('readwrite', store => store.put(envelope, KEY));
+    return;
+  }
+  const db = await connect();
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite'), store=tx.objectStore(STORE);
+      const request=store.get(KEY);
+      let conflict=false;
+      request.onsuccess=()=>{
+        const current=request.result as EncryptedEnvelope|undefined;
+        if (!current || current.salt!==expected.salt || current.nonce!==expected.nonce ||
+            current.ciphertext!==expected.ciphertext) {
+          conflict=true; tx.abort(); return;
+        }
+        store.put(envelope,KEY);
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(conflict ? new Error('Tresor wurde auf einem anderen Gerät oder Fenster geändert.') : tx.error ?? new Error('Speichern abgebrochen.'));
+      tx.onerror=()=>reject(tx.error ?? new Error('Speicherfehler.'));
+    });
+  } finally { db.close(); }
 }
 
 /** Atomic master-password rotation: remove all older password-derived local
@@ -56,7 +86,7 @@ export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelop
       store.delete(PRE_RESTORE_KEY);
       const old = store.getAllKeys();
       old.onsuccess = () => old.result.forEach(key => {
-        if (typeof key === 'string' && key.startsWith(SNAPSHOT_PREFIX)) store.delete(key);
+        if (typeof key === 'string' && (key.startsWith(SNAPSHOT_PREFIX) || key.startsWith('recovery:'))) store.delete(key);
       });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Passwortwechsel konnte nicht gespeichert werden.'));
@@ -78,7 +108,7 @@ export async function clearLocalVault(): Promise<void> {
       store.delete(PRE_RESTORE_KEY);
       const old = store.getAllKeys();
       old.onsuccess = () => old.result.forEach(key => {
-        if (typeof key === 'string' && key.startsWith(SNAPSHOT_PREFIX)) store.delete(key);
+        if (typeof key === 'string' && (key.startsWith(SNAPSHOT_PREFIX) || key.startsWith('recovery:'))) store.delete(key);
       });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Lokaler Tresor konnte nicht gelöscht werden.'));
@@ -104,14 +134,14 @@ async function swapEncryptedVault(candidate: EncryptedEnvelope): Promise<void> {
       const store = tx.objectStore(STORE);
       const existing = store.get(KEY);
       existing.onsuccess = () => {
-        if (existing.result) store.put(existing.result, PRE_RESTORE_KEY);
-        store.put(candidate, KEY);
-        // A cloud restore may use a different master key/salt: old snapshot
-        // ciphertext must not remain silently accessible with an obsolete key.
-        const keys = store.getAllKeys();
-        keys.onsuccess = () => keys.result.forEach(key => {
-          if (typeof key === 'string' && key.startsWith(SNAPSHOT_PREFIX)) store.delete(key);
-        });
+        // Preserve the previous fallback before replacing it. Snapshots may
+        // use different passwords and remain available for read-only recovery.
+        const previous = store.get(PRE_RESTORE_KEY);
+        previous.onsuccess = () => {
+          if (previous.result) store.put(previous.result, 'recovery:' + crypto.randomUUID());
+          if (existing.result) store.put(existing.result, PRE_RESTORE_KEY);
+          store.put(candidate, KEY);
+        };
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Tresor konnte nicht gespeichert werden.'));
@@ -198,4 +228,32 @@ export async function createLocalVault(envelope: EncryptedEnvelope): Promise<voi
       tx.onerror=()=>reject(tx.error??new Error('Storage failure'));
     });
   } finally {db.close();}
+}
+export async function inspectLocalVault(): Promise<'existing'|'fresh'|'recovery'|'corrupt'> {
+  const db = await connect();
+  try {
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readonly'), store=tx.objectStore(STORE);
+      const keys=store.getAllKeys(), current=store.get(KEY);
+      tx.oncomplete=()=>{
+        const value=current.result;
+        if (value !== undefined) {
+          const ok=value && value.v===1 && value.iterations===600000 &&
+            typeof value.salt==='string' && typeof value.nonce==='string' &&
+            typeof value.ciphertext==='string' && value.ciphertext.length>=20;
+          resolve(ok?'existing':'corrupt');
+        } else resolve(keys.result.length ? 'recovery' : 'fresh');
+      };
+      tx.onerror=()=>reject(tx.error ?? new Error('Speicher nicht lesbar.'));
+      tx.onabort=()=>reject(tx.error ?? new Error('Speicherzugriff abgebrochen.'));
+    });
+  } finally { db.close(); }
+}
+export async function listRecoveryCopies(): Promise<string[]> {
+  return (await transaction('readonly',store=>store.getAllKeys()))
+    .filter((key):key is string=>typeof key==='string' && /^recovery:[a-f0-9-]{36}$/.test(key));
+}
+export async function readRecoveryCopy(id:string):Promise<EncryptedEnvelope|null> {
+  if(!/^recovery:[a-f0-9-]{36}$/.test(id)) throw new Error('Ungültige Kennung.');
+  return (await transaction('readonly',store=>store.get(id))) ?? null;
 }

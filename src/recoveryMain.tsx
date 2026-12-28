@@ -1,0 +1,1 @@
+import {createRoot} from 'react-dom/client';import BrowserRecovery from './BrowserRecovery';import './styles.css';createRoot(document.getElementById('root')!).render(<BrowserRecovery/>);

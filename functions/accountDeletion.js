@@ -1,15 +1,16 @@
 'use strict';
-const { getAuth } = require('firebase-admin/auth');
-const { getFirestore } = require('firebase-admin/firestore');
 
 /**
  * Purge Firebase data owned by one authenticated account, then the Auth account.
  * Auth is removed last so a failed operation can be retried after sign-in.
  * Redeemed codes are deleted rather than reset: spent codes must NEVER become reusable.
  */
-async function removeOwnAccount(uid, db = getFirestore(), auth = getAuth()) {
+async function removeOwnAccount(uid, db = require('firebase-admin/firestore').getFirestore(), auth = require('firebase-admin/auth').getAuth()) {
   if (!uid || typeof uid !== 'string') throw new Error('Missing authenticated user identity');
-  await db.doc('vaults/' + uid).delete();
+  const vault = db.doc('vaults/' + uid);
+  const generations = await vault.collection('generations').get();
+  for (const generation of generations.docs) await generation.ref.delete();
+  await vault.delete();
   await db.doc('accessEntitlements/' + uid).delete();
   await db.doc('redemptionAttempts/' + uid).delete();
   // Remove the authenticated account's own purchase binding. The actual
