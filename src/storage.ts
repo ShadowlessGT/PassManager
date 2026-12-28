@@ -183,3 +183,19 @@ export async function saveLocalSnapshot(envelope: EncryptedEnvelope, maxCount: n
   } finally {db.close();}
   return true;
 }
+
+/** Never overwrite an existing vault or create over recovery copies. */
+export async function createLocalVault(envelope: EncryptedEnvelope): Promise<void> {
+  const db = await connect();
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite');
+      const store=tx.objectStore(STORE);
+      const count=store.count();
+      count.onsuccess=()=>{if(count.result!==0){tx.abort();return;}store.add(envelope,KEY);};
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error??new Error('Existing recovery data: creation blocked'));
+      tx.onerror=()=>reject(tx.error??new Error('Storage failure'));
+    });
+  } finally {db.close();}
+}

@@ -50,6 +50,7 @@ import { validateNewMasterPassword, masterPasswordStrength } from './masterPassw
 import { trackPasswordHistory } from './insights';
 import PasswordHistory from './PasswordHistory';
 import VaultModal from './VaultModal';
+import RecoveryPanel from './RecoveryPanel';
 import {backDestination,closeTopBackLayer,useBackLayer} from './backNavigation';
 import RecommendApp from './RecommendApp';
 import { RECOMMEND_TEXT } from './recommendI18n';
@@ -72,7 +73,7 @@ import { Clipboard } from '@capacitor/clipboard';
 import { decryptVault, deriveVaultKey, encryptVault, newSalt } from './crypto';
 import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
-import { readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, clearLocalVault } from './storage';
+import { createLocalVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, clearLocalVault } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
@@ -367,6 +368,8 @@ export default function App() {
   const l = (key: LockTextKey) => lockText(key, currentLanguage());
   const [loading, setLoading] = useState(true);
   const [hasVault, setHasVault] = useState(false);
+  const [storageFailed,setStorageFailed]=useState(false);
+  const [recoveryOpen,setRecoveryOpen]=useState(false);
   const [data, setData] = useState<VaultData | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [salt, setSalt] = useState('');
@@ -558,7 +561,7 @@ export default function App() {
   useEffect(() => {
     void readPreviousLocalVault().then(saved => setPreviousBackupAvailable(Boolean(saved))).catch(() => {});
     void readLocalVault().then(saved => setHasVault(Boolean(saved)))
-      .catch(() => setGateError('Lokaler Speicher konnte nicht geöffnet werden.'))
+      .catch(() => {setStorageFailed(true);setGateError('Lokaler Speicher konnte nicht geöffnet werden.');})
       .finally(() => setLoading(false));
     void deviceUnlockSupported().then(setDeviceSupported).catch(() => setDeviceSupported(false));
     void biometricIsEnabled().then(setDeviceEnabled).catch(() => setDeviceEnabled(false));
@@ -679,6 +682,7 @@ export default function App() {
   async function gateSubmit(event: FormEvent) {
     event.preventDefault();
     setGateError('');
+    if(storageFailed){setGateError('Speicherfehler. Bitte Notfallzugriff verwenden.');return;}
     if (!master) { setGateError('Master-Passwort eingeben.'); return; }
     if (!hasVault) {
       const setupError = validateNewMasterPassword(master, confirm);
@@ -722,7 +726,7 @@ export default function App() {
           throw reason;
         }
       } else clear = newVault();
-      if (!stored) await writeLocalVault(await encryptVault(clear, derived, vaultSalt));
+      if (!stored) await createLocalVault(await encryptVault(clear, derived, vaultSalt));
       resetFailedUnlocks();
       setFailedCount(0);
       hiddenSince.current = null;
@@ -1208,7 +1212,9 @@ export default function App() {
           ? l('openIntro')
           : l('createIntro')}</p>
         <div className="lock-pill"><LockKeyhole size={15}/> {l('encryptedNotice')}</div>
-        <form className="gate-form" onSubmit={gateSubmit}>
+        <button type="button" className="secondary-btn" onClick={()=>setRecoveryOpen(v=>!v)}>Notfallzugriff / Sicherungen</button>
+        {recoveryOpen&&<RecoveryPanel onClose={()=>setRecoveryOpen(false)}/>}
+        {!recoveryOpen&&<form className="gate-form" onSubmit={gateSubmit}>
           <label>{hasVault ? l('existingPassword') : l('newPassword')}
             <span className="master-password-control">
               <input type={showMaster ? 'text' : 'password'} autoComplete={hasVault ? 'current-password' : 'new-password'}
@@ -1230,8 +1236,9 @@ export default function App() {
           {hasVault && preferences.selfDestructEnabled && preferences.showRemainingAttempts && <p className="master-warning" role="status">
             Noch {Math.max(0, preferences.selfDestructMaxAttempts - failedCount)} Versuche bis zur Löschung des lokalen Tresors.
           </p>}
-          <button className="primary-btn full" type="submit" disabled={working}>{working ? 'Bitte prüfen...' : hasVault ? t('auth.unlock') : t('auth.create')} <ArrowLeft className="arrow-right" size={18}/></button>
-        </form>
+          <button className="primary-btn full" type="submit" disabled={working||storageFailed}>{working ? 'Bitte prüfen...' : hasVault ? t('auth.unlock') : t('auth.create')} <ArrowLeft className="arrow-right" size={18}/></button>
+        </form>}
+        {storageFailed&&<p role="alert">Lokaler Speicher nicht lesbar. Keine Neuerstellung möglich.</p>}
         {hasVault && deviceSupported && deviceEnabled && <button className="biometric-btn" disabled={working} onClick={() => void deviceUnlock()}><Fingerprint size={21}/> {l('biometricOpen')}</button>}
 
         <p className="lock-footnote">{hasVault ? l('existingFootnote') : l('newFootnote')}</p>
