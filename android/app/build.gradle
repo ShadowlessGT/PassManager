@@ -22,6 +22,21 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+        // Recovery-only variant. Signing is performed separately after review.
+        emergency {
+            initWith release
+            matchingFallbacks = ['release']
+            signingConfig = null
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("emergency")) { variant ->
+        variant.outputs.each { output ->
+            output.versionCode.set(38)
+            output.versionName.set("0.7.21-emergency")
+        }
     }
 }
 

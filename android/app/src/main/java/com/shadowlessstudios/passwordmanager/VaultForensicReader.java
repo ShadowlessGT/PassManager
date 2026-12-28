@@ -85,13 +85,13 @@ public final class VaultForensicReader {
                 if(maskedCrc(checksum,0,checksum.length)!=(int)number(header,0,4)) {
                     fragments=null;offset+=7+size;continue;
                 }
-                if(type==1){scan(body,file.getName()+":"+offset);fragments=null;}
+                if(type==1){scan(body,file.getPath()+":"+offset);fragments=null;}
                 else if(type==2){fragments=new ByteArrayOutputStream();fragments.write(body);}
                 else if((type==3 || type==4) && fragments!=null) {
                     if(fragments.size()+size>MAX_BLOCK) {fragments=null;}
                     else {
                         fragments.write(body);
-                        if(type==4){scan(fragments.toByteArray(),file.getName()+":"+offset);fragments=null;}
+                        if(type==4){scan(fragments.toByteArray(),file.getPath()+":"+offset);fragments=null;}
                     }
                 } else fragments=null;
                 offset+=7+size;
@@ -123,7 +123,7 @@ public final class VaultForensicReader {
                 Cursor h=new Cursor(handle,0);
                 long offset=h.varint(), size=h.varint();
                 byte[] data=block(in,offset,size);
-                for(byte[] value:values(data)) scan(value,file.getName()+":"+offset);
+                for(byte[] value:values(data)) scan(value,file.getPath()+":"+offset);
             }
         }
     }

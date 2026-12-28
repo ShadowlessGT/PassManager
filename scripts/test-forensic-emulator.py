@@ -60,6 +60,12 @@ def launch_forensic():
 
 def unlock():
     items = nodes()
+    tap(by_class(items, "Spinner"))
+    choices = [n for n in nodes() if n.get("class") == "android.widget.CheckedTextView"]
+    if len(choices) < 2:
+        raise RuntimeError("No synthetic candidate available")
+    tap(choices[1])
+    items = nodes()
     tap(by_class(items, "EditText"))
     adb("shell", "input", "text", "synthetic%soriginal%spassword")
     tap(by_class(nodes(), "Button"))

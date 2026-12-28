@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- This variant has no normal app, WebView, updater or background entry points. -->
+    <uses-permission tools:node="removeAll" />
+    <application android:allowBackup="false">
+        <activity tools:node="removeAll" />
+        <activity-alias tools:node="removeAll" />
+        <provider tools:node="removeAll" />
+        <service tools:node="removeAll" />
+        <receiver tools:node="removeAll" />
+        <activity
+            android:name=".VaultForensicActivity"
+            android:label="Parola Notfallzugriff"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.shadowlessstudios.passwordmanager.recovery">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
