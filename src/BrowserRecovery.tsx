@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {configured,uid,observe,login,google,logout,download,generations} from './recoveryCloud';
+import {configured,uid,observe,login,google,logout,download,generations,metadata} from './recoveryCloud';
 import {verifyCloudVault} from './cloudSafety';
 import type {EncryptedEnvelope} from './crypto';
 import type {VaultData} from './types';
@@ -9,10 +9,11 @@ export default function BrowserRecovery(){
  const [master,setMaster]=useState(''),[data,setData]=useState<VaultData|null>(null),[status,setStatus]=useState('');
  const [busy,setBusy]=useState(false),[reveal,setReveal]=useState<number|null>(null);
  const [sources,setSources]=useState<{label:string;envelope:EncryptedEnvelope}[]>([]),[selected,setSelected]=useState(0);
+ const [accountInfo,setAccountInfo]=useState<Awaited<ReturnType<typeof metadata>>|null>(null);
  const epoch=useRef(0),running=useRef(false);
  function lock(){epoch.current++;setData(null);setReveal(null);setMaster('');setAccount('');}
  useEffect(()=>{
-   const off=observe(id=>{lock();setSources([]);setSelected(0);setOwner(id);});
+   const off=observe(id=>{lock();setSources([]);setSelected(0);setAccountInfo(null);setOwner(id);});
    const hide=()=>{if(document.hidden)lock();};
    const timer=window.setInterval(lock,120000);
    document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',lock);
@@ -27,12 +28,13 @@ export default function BrowserRecovery(){
  async function scan(){
    if(!owner)return;
    const generation=epoch.current;
+   const info=await metadata(owner);
    const current=await download(owner);
    const older=await generations(owner);
    if(generation!==epoch.current||uid()!==owner||document.hidden)return;
    const found=[...(current?[{label:'Aktuelle Cloud-Sicherung',envelope:current}]:[]),
      ...older.map(g=>({label:'Cloud-Sicherung '+new Date(g.createdAt).toLocaleString(),envelope:g.envelope}))];
-   setSources(found);setSelected(0);setStatus(found.length+' Sicherungen gefunden.');
+   setAccountInfo(info);setSources(found);setSelected(0);setStatus(found.length+' Sicherungen gefunden.');
  }
  async function open(){
    if(!owner||!sources[selected])return;
@@ -52,6 +54,9 @@ export default function BrowserRecovery(){
    </>:<>
      <button onClick={()=>{lock();void logout().catch(()=>setStatus('Abmeldung fehlgeschlagen.'));}}>Abmelden</button>
      <button disabled={busy} onClick={()=>void run(scan)}>Cloud-Sicherungen suchen</button>
+     {accountInfo&&<p>Angemeldete UID {accountInfo.uid}. Aktuelle Sicherung {accountInfo.exists?
+       (accountInfo.updatedAt?new Date(accountInfo.updatedAt).toLocaleString():'vorhanden'):'fehlt'}.
+       {' '}Geladene ältere Generationen {accountInfo.generations} (maximal 30).</p>}
      {sources.length>0&&<>
        <label>Sicherung<select value={selected} disabled={busy} onChange={e=>{lock();setSelected(Number(e.target.value));}}>
          {sources.map((s,i)=><option key={i} value={i}>{s.label}</option>)}

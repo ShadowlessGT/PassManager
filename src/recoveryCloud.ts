@@ -19,3 +19,10 @@ export async function generations(owner:string):Promise<{createdAt:number;envelo
  if(uid()!==owner)throw Error();
  return result.docs.map(d=>({createdAt:d.data().updatedAt?.toMillis?.()??0,envelope:d.data().envelope as EncryptedEnvelope}));
 }
+export async function metadata(owner:string):Promise<{uid:string;updatedAt:number;exists:boolean;generations:number}> {
+ if(!db||uid()!==owner)throw Error();
+ const current=await getDocFromServer(doc(db,'vaults',owner));
+ const older=await getDocsFromServer(query(collection(db,'vaults',owner,'generations'),orderBy('updatedAt','desc'),limit(30)));
+ if(uid()!==owner)throw Error();
+ return {uid:owner,exists:current.exists(),updatedAt:current.data()?.updatedAt?.toMillis?.()??0,generations:older.size};
+}

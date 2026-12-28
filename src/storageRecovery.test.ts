@@ -1,6 +1,9 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {inspectLocalVault,replaceVaultWithVerifiedCloudCopy,listRecoveryCopies,readRecoveryCopy,readPreviousLocalVault,readLocalVault,writeLocalVault} from './storage';
 import type {EncryptedEnvelope} from './crypto';
+import {encryptVault,decryptVault,deriveVaultKey,newSalt} from './crypto';
+import {newVault,blankEntry} from './types';
+import {createLocalVault} from './storage';
 
 // A small asynchronous IndexedDB test double. Only synthetic envelopes are used.
 function database(initial:Record<string,unknown>) {
@@ -19,6 +22,8 @@ function database(initial:Record<string,unknown>) {
     const store={
       get:(key:string)=>request(()=>working.get(key)),
       getAllKeys:()=>request(()=>[...working.keys()]),
+      count:()=>request(()=>working.size),
+      add:(value:unknown,key:string)=>request(()=>{if(working.has(key))throw Error('duplicate');working.set(key,value);return key;}),
       put:(value:unknown,key:string)=>request(()=>{working.set(key,value);return key;}),
       delete:(key:string)=>request(()=>working.delete(key))
     };
@@ -61,5 +66,28 @@ describe('storage recovery safety',()=>{
    expect(await readLocalVault()).toEqual(env(2));
    await writeLocalVault(env(3),env(2));
    expect(await readLocalVault()).toEqual(env(3));
+ });
+ it('replays the reported legacy incident with synthetic encrypted data',async()=>{
+   const salt=newSalt(), key=await deriveVaultKey('synthetic original password',salt);
+   const original={...newVault(),entries:[{...blankEntry(),title:'Synthetic entry',password:'dummy'}]};
+   const full=await encryptVault(original,key,salt);
+   const empty=await encryptVault(newVault(),key,salt);
+   const records=database({current:full,'snapshot:1234567890123':full});
+   // Legacy startup treated an unavailable store as a first installation.
+   vi.stubGlobal('indexedDB',{open:()=>{throw Error('simulated storage failure');}});
+   await expect(inspectLocalVault()).rejects.toThrow();
+   // Replay the legacy overwrite once the store becomes available.
+   records.set('current',empty);
+   database(Object.fromEntries(records));
+   expect((await decryptVault((await readLocalVault())!,key)).entries).toHaveLength(0);
+   const {readLocalSnapshot}=await import('./storage');
+   const snapshot=(await readLocalSnapshot('snapshot:1234567890123'))!;
+   await replaceVaultWithVerifiedCloudCopy(snapshot);
+   expect((await decryptVault((await readLocalVault())!,key)).entries).toEqual(original.entries);
+ });
+ it('blocks setup when only a recovery point remains',async()=>{
+   database({'snapshot:1234567890123':env(1)});
+   await expect(createLocalVault(env(2))).rejects.toThrow();
+   expect(await inspectLocalVault()).toBe('recovery');
  });
 });

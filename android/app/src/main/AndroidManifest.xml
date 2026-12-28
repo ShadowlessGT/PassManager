@@ -25,6 +25,21 @@
 
         </activity>
 
+        <!-- Independent process avoids starting Capacitor, WebView and the
+             normal vault lifecycle during forensic inspection. -->
+        <activity
+            android:name=".VaultForensicActivity"
+            android:process=":vault_recovery"
+            android:taskAffinity="com.shadowlessstudios.passwordmanager.recovery"
+            android:excludeFromRecents="true"
+            android:label="Parola Notfallzugriff"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Explicit user-selected Android Autofill provider. This service only
              requests save consent; it never returns credentials to another app. -->
         <service

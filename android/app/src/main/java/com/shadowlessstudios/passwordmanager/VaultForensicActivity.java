@@ -1,0 +1,200 @@
+package com.shadowlessstudios.passwordmanager;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.Base64;
+import android.util.JsonReader;
+import android.util.JsonToken;
+import android.view.WindowManager;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONObject;
+
+/**
+ * Separate process, without a WebView or database engine. All source files
+ * are opened read-only. Only an explicit system document export writes data.
+ */
+public class VaultForensicActivity extends Activity {
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final List<Found> found=new ArrayList<>();
+    private LinearLayout content;
+    private TextView status;
+    private Spinner sources;
+    private EditText password;
+    private Button unlock, export;
+    private byte[] exportBytes;
+    private volatile boolean closed;
+    private int skipped;
+    private static final int MAX_CANDIDATES=100;
+    private static final class Found {
+        final String label; final byte[] envelope;
+        Found(String label,byte[] envelope){this.label=label;this.envelope=envelope;}
+        @Override public String toString(){return label;}
+    }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        ScrollView scroll=new ScrollView(this);
+        content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        content.setPadding(pad,pad,pad,pad);scroll.addView(content);setContentView(scroll);
+        TextView title=new TextView(this);title.setText("Parola · Forensischer Notfallzugriff");title.setTextSize(22);content.addView(title);
+        status=new TextView(this);status.setText("Quellen werden ausschließlich gelesen.");content.addView(status);
+        sources=new Spinner(this);content.addView(sources);
+        password=new EditText(this);password.setSingleLine(true);
+        password.setSaveEnabled(false);
+        password.setInputType(129);password.setHint("Ursprüngliches Master-Passwort");content.addView(password);
+        unlock=new Button(this);unlock.setText("Integrität prüfen und öffnen");unlock.setEnabled(false);content.addView(unlock);
+        export=new Button(this);export.setText("Verschlüsselt exportieren");export.setEnabled(false);content.addView(export);
+        unlock.setOnClickListener(v->openSelected());
+        export.setOnClickListener(v->{
+            Found item=(Found)sources.getSelectedItem();
+            if(item==null)return;
+            exportBytes=item.envelope;
+            Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Parola-Recovery.parola");
+            startActivityForResult(intent,41);
+        });
+        worker.execute(this::scan);
+    }
+    @Override public void onPause() {
+        if(password!=null)password.setText("");
+        super.onPause();
+    }
+    private void add(Map<String,Object> fields,String origin) {
+        if(found.size()>=MAX_CANDIDATES)return;
+        try { add(new JSONObject(fields),origin); } catch(Exception ignored) {}
+    }
+    private void add(JSONObject obj,String origin) {
+        if(found.size()>=MAX_CANDIDATES)return;
+        try {
+            if(obj.getInt("v")!=1 || obj.getInt("iterations")!=600000)return;
+            byte[] salt=Base64.decode(obj.getString("salt"),Base64.DEFAULT);
+            byte[] nonce=Base64.decode(obj.getString("nonce"),Base64.DEFAULT);
+            byte[] ciphertext=Base64.decode(obj.getString("ciphertext"),Base64.DEFAULT);
+            if(salt.length!=16 || nonce.length!=12 || ciphertext.length<16)return;
+            JSONObject clean=new JSONObject();
+            clean.put("v",1);clean.put("iterations",600000);
+            clean.put("salt",obj.getString("salt"));clean.put("nonce",obj.getString("nonce"));
+            clean.put("ciphertext",obj.getString("ciphertext"));clean.put("updatedAt",obj.optLong("updatedAt",0));
+            byte[] bytes=clean.toString().getBytes(StandardCharsets.UTF_8);
+            for(Found existing:found) if(Arrays.equals(existing.envelope,bytes))return;
+            long date=clean.optLong("updatedAt",0);
+            String label=origin+" · "+(date>0?new Date(date).toString():"Datum unbekannt")+" · Format gültig";
+            found.add(new Found(label,bytes));
+        } catch(Exception ignored) { /* Invalid candidates are never opened. */ }
+    }
+    private void scan() {
+        try {
+            VaultForensicReader reader=new VaultForensicReader(this::add);
+            File app=new File(getApplicationInfo().dataDir);
+            walk(new File(app,"app_webview"),reader,0);
+            File replicas=new File(app,"no_backup/vault-replica");
+            File[] files=replicas.listFiles();
+            if(files!=null) for(File f:files) {
+                if(closed)break;
+                if(!f.getName().matches("[0-9]{13}-[a-f0-9-]{36}\\.json") || !safeFile(replicas,f))continue;
+                try {
+                    byte[] bytes=readOnly(f);
+                    add(new JSONObject(new String(bytes,StandardCharsets.UTF_8)),"Native Kopie "+f.getName());
+                } catch(Exception e){skipped++;}
+            }
+        } catch(Exception e){skipped++;}
+        runOnUiThread(()->{
+            if(closed)return;
+            sources.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,found));
+            unlock.setEnabled(!found.isEmpty());export.setEnabled(!found.isEmpty());
+            status.setText(found.size()+" Format-Kandidaten. "+skipped+
+                " Quellen nicht lesbar. GCM-Integrität erst nach Passwortprüfung bestätigt. Maximal 100 Kandidaten.");
+        });
+    }
+    private boolean safeFile(File parent,File child) {
+        try{return child.isFile() && child.getCanonicalFile().getParentFile().equals(parent.getCanonicalFile());}
+        catch(Exception e){return false;}
+    }
+    private void walk(File dir,VaultForensicReader reader,int depth) {
+        if(closed || depth>12 || !dir.isDirectory())return;
+        File[] files=dir.listFiles();
+        if(files==null){skipped++;return;}
+        for(File f:files) {
+            if(closed)break;
+            try {
+                if(!f.getCanonicalFile().getParentFile().equals(dir.getCanonicalFile()))continue;
+                if(f.isDirectory())walk(f,reader,depth+1);
+                else if(dir.getName().endsWith("leveldb") &&
+                    (f.getName().endsWith(".log") || f.getName().endsWith(".ldb") || f.getName().endsWith(".sst")))
+                    reader.read(f);
+            } catch(Exception e){skipped++;}
+        }
+    }
+    private byte[] readOnly(File f) throws IOException {
+        if(f.length()>64*1024*1024)throw new IOException();
+        try(DataInputStream in=new DataInputStream(new FileInputStream(f))) {
+            byte[] bytes=new byte[(int)f.length()];in.readFully(bytes);return bytes;
+        }
+    }
+    private void openSelected() {
+        Found item=(Found)sources.getSelectedItem();
+        if(item==null)return;
+        char[] secret=password.getText().toString().toCharArray();
+        password.setText("");unlock.setEnabled(false);
+        worker.execute(()->{
+            byte[] clear=null,key=null;
+            PBEKeySpec spec=null;
+            int count=0;boolean valid=false;
+            try {
+                JSONObject e=new JSONObject(new String(item.envelope,StandardCharsets.UTF_8));
+                spec=new PBEKeySpec(secret,Base64.decode(e.getString("salt"),Base64.DEFAULT),600000,256);
+                key=SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),
+                    new GCMParameterSpec(128,Base64.decode(e.getString("nonce"),Base64.DEFAULT)));
+                clear=cipher.doFinal(Base64.decode(e.getString("ciphertext"),Base64.DEFAULT));
+                try(JsonReader json=new JsonReader(new InputStreamReader(new ByteArrayInputStream(clear),StandardCharsets.UTF_8))) {
+                    json.beginObject();boolean entries=false,version=false;
+                    while(json.hasNext()) {
+                        String name=json.nextName();
+                        if(name.equals("entries") && json.peek()==JsonToken.BEGIN_ARRAY) {
+                            json.beginArray();while(json.hasNext()){json.skipValue();count++;}json.endArray();entries=true;
+                        } else if(name.equals("version") && json.peek()==JsonToken.NUMBER)version=json.nextInt()==1;
+                        else json.skipValue();
+                    }
+                    json.endObject();valid=entries && version && json.peek()==JsonToken.END_DOCUMENT;
+                }
+            } catch(Exception ignored) { valid=false; }
+            finally {
+                Arrays.fill(secret,'\0');if(spec!=null)spec.clearPassword();
+                if(key!=null)Arrays.fill(key,(byte)0);if(clear!=null)Arrays.fill(clear,(byte)0);
+            }
+            final int n=count;final boolean ok=valid;
+            runOnUiThread(()->{if(!closed){unlock.setEnabled(true);status.setText(ok?
+                "AES-GCM bestätigt. "+n+" Einträge. Quelldaten unverändert.":
+                "Keine Bestätigung. Passwort falsch, Format nicht unterstützt oder Daten beschädigt.");}});
+        });
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data) {
+        super.onActivityResult(request,result,data);
+        byte[] bytes=exportBytes;exportBytes=null;
+        if(request!=41 || result!=RESULT_OK || data==null || bytes==null)return;
+        Uri uri=data.getData();
+        try(OutputStream out=getContentResolver().openOutputStream(uri,"w")) {
+            if(out==null)throw new IOException();
+            out.write(bytes);status.setText("Verschlüsselter Export erstellt.");
+        } catch(Exception e){status.setText("Export fehlgeschlagen.");}
+    }
+    @Override public void onDestroy() {
+        closed=true;worker.shutdownNow();found.clear();exportBytes=null;super.onDestroy();
+    }
+}
