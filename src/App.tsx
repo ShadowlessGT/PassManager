@@ -1,7 +1,7 @@
 import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
 import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
-import {checkCloudCapacity,chunkedCloudEnabled} from './chunkedCloud';
+import {chunkedCloudEnabled} from './chunkedCloud';
 import {estimateCloudCost} from './cloudEstimate';
 import {maintainLocalRetention} from './vaultRetention';
 import {syncPendingCloud,sameEncryptedEnvelope} from './cloudSync';
@@ -84,7 +84,8 @@ import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
 import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, queuePendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
-import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, confirmChunkCloudCompatibility, onCloudEmailChange } from './cloud';
+import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, confirmChunkCloudCompatibility, checkCloudUploadCapacity, cloudAccountFormat, onCloudEmailChange } from './cloud';
+import type {CloudFormatMode} from './cloudFormatPolicy';
 import { googleSignInErrorText } from './googleAuthError';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
@@ -405,6 +406,8 @@ export default function App() {
   const [cloudUser, setCloudUser] = useState<string | null>(cloudEmail());
   const [cloudAccountUid,setCloudAccountUid] = useState<string|null>(cloudUid());
   const [cloudAuthReady,setCloudAuthReady] = useState(!cloudConfigured);
+  const [cloudFormat,setCloudFormat]=useState<{uid:string;mode:CloudFormatMode}|null>(null);
+  const [formatCheckVersion,setFormatCheckVersion]=useState(0);
   const [licenseState,setLicenseState] = useState<{uid:string;grant:LicenseStatus}|null>(null);
   const [licenseChecking,setLicenseChecking] = useState(true);
   const [backupTarget,setBackupTarget] = useState<'cloud'|'local'|'drive'|'onedrive'>('cloud');
@@ -446,6 +449,15 @@ export default function App() {
   const [showOCR, setShowOCR] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  useEffect(()=>{
+    setCloudFormat(null);
+    if(!cloudAccountUid || tab!=='account')return;
+    let active=true;
+    void cloudAccountFormat(cloudAccountUid).then(mode=>{
+      if(active)setCloudFormat({uid:cloudAccountUid,mode});
+    }).catch(()=>{/* Unknown status must never imply permission to migrate. */});
+    return ()=>{active=false;};
+  },[cloudAccountUid,tab,formatCheckVersion]);
   const dataRef = useRef<VaultData | null>(null);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const persistedEnvelope = useRef<EncryptedEnvelope|null>(null);
@@ -735,13 +747,14 @@ export default function App() {
         });
         if(key && salt && readCloudState(uid).enabled)void cloudPrune(uid,key,salt,()=>readCloudState(uid).enabled);
         cloudRetryFailures.current=0; cloudRetryAfter.current=0; cloudBlockedRevision.current=null;
-          if(!stopped){setCloudPending(!!await readPendingCloud(uid));setBackupStatusVersion(v=>v+1);
+          if(!stopped){setCloudPending(!!await readPendingCloud(uid));setBackupStatusVersion(v=>v+1);setFormatCheckVersion(v=>v+1);
             window.setTimeout(()=>void flush(),0);}
       } catch (error) {
         if(cloudUid()!==uid || !readCloudState(uid).enabled)return;
-        if(revision && error instanceof Error && ['CLOUD_CONFLICT','CLOUD_TOO_LARGE','CLOUD_EMPTY'].includes(error.message)) {
+        if(revision && error instanceof Error && ['CLOUD_CONFLICT','CLOUD_TOO_LARGE','CLOUD_EMPTY','CLOUD_FORMAT_FROZEN','CLOUD_CHUNK_CONSENT'].includes(error.message)) {
           cloudBlockedRevision.current=revision;
-          if(!stopped)setCloudWait(error.message==='CLOUD_EMPTY'?'Leere Tresore ersetzen keine Cloud-Sicherung.':error.message==='CLOUD_TOO_LARGE'?'Tresor überschreitet das Cloud-Limit.':'Cloud-Konflikt. Bitte Sicherungsstände prüfen.');
+          if(!stopped)setCloudWait(['CLOUD_EMPTY','CLOUD_TOO_LARGE','CLOUD_FORMAT_FROZEN','CLOUD_CHUNK_CONSENT'].includes(error.message)
+            ?cloudFailure(error,'upload'):'Cloud-Konflikt. Bitte Sicherungsstände prüfen.');
         } else if(!stopped)setCloudWait('Upload fehlgeschlagen. Ein neuer Versuch folgt automatisch.');
         cloudRetryFailures.current=Math.min(cloudRetryFailures.current+1,6);
         cloudRetryAfter.current=Date.now()+Math.min(1800000,30000*2**(cloudRetryFailures.current-1));
@@ -1210,21 +1223,21 @@ export default function App() {
       if(!latest?.entries.length || !local || !key)throw new Error('Bitte zuerst einen nicht leeren Tresor öffnen.');
       const payload=backupData(latest,preferences,true);
       const envelope=await encryptVault(payload,key,salt);
-      checkCloudCapacity(envelope.ciphertext.length);
+      await checkCloudUploadCapacity(uid,envelope.ciphertext.length);
       const remote=await cloudDownload(uid);
       if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
       if(remote) {
         let matches=false;
         try {matches=JSON.stringify(await decryptVault(remote,key))===JSON.stringify(payload);}catch{/* Require review. */}
         if(!matches)throw new Error('Vorhandene Cloud-Sicherung zuerst prüfen.');
-        if(!confirmChunkCloudCompatibility(uid))return;
+        if(!await confirmChunkCloudCompatibility(uid))return;
         writeCloudState(uid,verifiedCloudState(remote,latest.entries.length,false));
         if(await cloudNeedsChunkMigration(uid)) {
           await queuePendingCloud({uid,envelope,expectedRevision:vaultRevision(remote),count:latest.entries.length,sourceNonce:local.nonce});
         }
       } else {
         if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
-        if(!confirmChunkCloudCompatibility(uid))return;
+        if(!await confirmChunkCloudCompatibility(uid))return;
         await queuePendingCloud({uid,envelope,expectedRevision:null,count:latest.entries.length,sourceNonce:local.nonce});
       }
       if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
@@ -1246,7 +1259,7 @@ export default function App() {
       if(!latest.entries.length) throw new Error('Leere Tresore werden nicht in die Cloud gesichert.');
       const payload=backupData(latest,preferences,true);
       const stored=await encryptVault(payload,key,salt);
-      checkCloudCapacity(stored.ciphertext.length);
+      await checkCloudUploadCapacity(uid,stored.ciphertext.length);
       const previous=await cloudDownload(uid);
       if(previous){
         let same=false;
@@ -1254,7 +1267,7 @@ export default function App() {
           const old=await decryptVault(previous,key);
           same=JSON.stringify(old)===JSON.stringify(payload);
           if(same && !await cloudNeedsChunkMigration(uid)){
-            if(!confirmChunkCloudCompatibility(uid))return;
+            if(!await confirmChunkCloudCompatibility(uid))return;
             writeCloudState(uid,verifiedCloudState(previous,latest.entries.length,readCloudState(uid).enabled));
             setBackupStatusVersion(v=>v+1);
             setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;
@@ -1263,11 +1276,12 @@ export default function App() {
         if(!same && !window.confirm('Vorhandene Cloud-Sicherung durch diesen vollständigen Tresor einschließlich Bildern ersetzen? Änderungen anderer Geräte werden nicht zusammengeführt. Die vorherige Cloud-Generation bleibt erhalten.'))return;
       }
       if(!dataRef.current||cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
-      if(!confirmChunkCloudCompatibility(uid))return;
+      if(!await confirmChunkCloudCompatibility(uid))return;
       await cloudUpload(stored,vaultRevision(previous),uid);
       const verified=await cloudDownload(uid);
       if(!verified || !sameEncryptedEnvelope(verified,stored)) throw new Error('Cloud verification failed');
       writeCloudState(uid,verifiedCloudState(verified,latest.entries.length,readCloudState(uid).enabled));
+      setFormatCheckVersion(v=>v+1);
       setBackupStatusVersion(v=>v+1);
       setNotice('Deine verschlüsselte Sicherung wurde gespeichert.');
     } catch (error) {
@@ -1381,10 +1395,11 @@ export default function App() {
   const categories = useMemo(() => data ? categoriesForVault(data) : [], [data]);
   const securitySummary=useMemo(()=>data?calculatePasswordSecurity(data):null,[data]);
   const cloudEstimate=useMemo(()=>{
-    if(!data || !chunkedCloudEnabled || tab!=='account' || backupTarget!=='cloud')return null;
+    if(!data || !chunkedCloudEnabled || tab!=='account' || backupTarget!=='cloud' ||
+      cloudFormat?.uid!==cloudAccountUid || cloudFormat?.mode!=='chunked')return null;
     try{return estimateCloudCost(new TextEncoder().encode(JSON.stringify(backupData(data,preferences,true))).length);}
     catch{return null;}
-  },[data,preferences,tab,backupTarget]);
+  },[data,preferences,tab,backupTarget,cloudFormat,cloudAccountUid]);
   const simple = preferences.mode === 'simple';
   const selectedAppearance = resolveAppearance(preferences.appearance, systemDark);
   const people = useMemo(() => [...new Set(entries.map(item => item.person).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de')), [data]);
@@ -1623,8 +1638,9 @@ export default function App() {
                   <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
                 </select></label>
                 {backupTarget==='cloud'?<>
-                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. {chunkedCloudEnabled?'Das segmentierte Format erlaubt bis zu 76.800.000 Base64-Zeichen Ciphertext.':'Das Dokumentformat erlaubt weniger als 900.000 Base64-Zeichen Ciphertext.'} Sichere bei Überschreitung zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
+                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. {cloudFormat?.uid===cloudAccountUid && cloudFormat?.mode==='chunked'?'Das segmentierte Format erlaubt bis zu 76.800.000 Base64-Zeichen Ciphertext.':'Das bisherige Dokumentformat erlaubt weniger als 900.000 Base64-Zeichen Ciphertext.'} Sichere bei Überschreitung zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
+                  {cloudAccountUid&&chunkedCloudEnabled&&<p className="settings-note">{cloudFormat?.uid!==cloudAccountUid?'Cloud-Formatstatus nicht bestätigt.':cloudFormat.mode==='chunked'?'Segmentiertes Format für dieses Konto freigegeben.':cloudFormat.mode==='read-only'?'Segmentierte Sicherung pausiert. Vorhandene Stände bleiben lesbar.':'Bisheriges Cloud-Format für dieses Konto.'} <button type="button" className="secondary-btn" onClick={()=>{setFormatCheckVersion(v=>v+1);cloudBlockedRevision.current=null;window.dispatchEvent(new Event('parola-cloud-queue'));}}>Status prüfen</button></p>}
                   {cloudEstimate&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
                     {!cloudEstimate.fits?' Die Cloud-Grenze ist überschritten.':` Geschätzte Infrastrukturkosten in Frankfurt etwa ${cloudEstimate.monthlyUsd.toLocaleString('de-DE',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4})} pro Monat bei 30 Änderungen und 50 gespeicherten Generationen.`}
                     {' '}Modell ohne Freikontingente, Steuern oder Rabatte. Tatsächliche Kosten können abweichen.</p>}

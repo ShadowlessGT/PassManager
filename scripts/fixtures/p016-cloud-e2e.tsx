@@ -5,7 +5,7 @@ import {flushSync} from 'react-dom';
 import App from '../../src/App';
 import {applyLanguage} from '../../src/i18n';
 import {loadPreferences,savePreferences} from '../../src/preferences';
-import {cloudUid,cloudDownload,cloudGenerations,loadCloudGeneration,qaNetwork,qaAuthReady} from '../../src/cloud';
+import {cloudUid,cloudDownload,cloudGenerations,loadCloudGeneration,cloudAccountFormat,qaNetwork,qaAuthReady} from '../../src/cloud';
 import {deriveVaultKey,decryptVault,encryptVault,newSalt} from '../../src/crypto';
 import {readLocalVault,readPendingCloud,createLocalVault} from '../../src/storage';
 import {newVault,blankEntry,type VaultData} from '../../src/types';
@@ -152,6 +152,9 @@ async function run(){
     return 'automatic online recovery verified';
   }
   await setup();await login(true);
+  check(await cloudAccountFormat(cloudUid()!)==='legacy','default legacy format');
+  const format=await fetch('/synthetic-format',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({uid:cloudUid()})});
+  check(format.ok && await cloudAccountFormat(cloudUid()!)==='chunked','authorized format');
   let consentPrompts=0;
   window.confirm=()=>{consentPrompts++;return false;};
   click(button('Jetzt sichern'));

@@ -5,11 +5,31 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
+const {getAuth}=require('firebase-admin/auth');
 
 initializeApp();
 const store = getFirestore();
 const {pruneChunkGeneration}=require('./chunkRetention');
 const {cleanupOwnChunkStaging}=require('./chunkStagingCleanup');
+const {requireMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess}=require('./cloudFormatAccess');
+exports.getCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  try {requireMigrationAdmin(request);}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
+  try {validateUid(request.data?.uid);}catch{throw new HttpsError('invalid-argument','Invalid account.');}
+  const grant=await store.doc('cloudFormatAccess/'+request.data.uid).get();
+  return grant.exists?{state:grant.data().state,revision:grant.data().revision}:{state:'legacy',revision:0};
+});
+// Dedicated administrator claim, never granted by this application.
+exports.setCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  let actor;
+  try {actor=requireMigrationAdmin(request);}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
+  try {validateChange(request.data);}catch{throw new HttpsError('invalid-argument','Invalid account or revision.');}
+  try {
+    const user=await getAuth().getUser(request.data.uid);
+    if(user.disabled)throw new Error('DISABLED');
+  }catch{throw new HttpsError('failed-precondition','Target account unavailable.');}
+  try {return await changeCloudFormatAccess(store,actor,request.data,()=>FieldValue.serverTimestamp());}
+  catch {throw new HttpsError('failed-precondition','Access change not confirmed. Refresh the revision.');}
+});
 exports.cleanupOwnChunkStaging=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:120},async request=>{
   const uid=requireUser(request);
   if(request.data?.uid!==uid)throw new HttpsError('permission-denied','Konto wurde gewechselt.');

@@ -11,6 +11,7 @@ async function removeOwnAccount(uid, db = require('firebase-admin/firestore').ge
   // Includes nested chunk parts, even if a staging upload never created its manifest.
   // recursiveDelete is scoped to this authenticated user's vault subtree.
   await db.recursiveDelete(vault);
+  await db.recursiveDelete(db.doc('cloudFormatAccess/' + uid));
   await db.doc('accessEntitlements/' + uid).delete();
   await db.doc('redemptionAttempts/' + uid).delete();
   // Remove the authenticated account's own purchase binding. The actual

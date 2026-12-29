@@ -40,6 +40,8 @@ async function pruneChunkGeneration(db,uid,{head,target,protectedIds}={},nowMs=D
     protectedIds.length!==2 || !protectedIds.every(idOk) || new Set([target,...protectedIds]).size!==3 || target===head)
     throw new Error('INVALID_REQUEST');
   const root=db.doc('vaults/'+uid), h=root.collection('chunkHeads').doc('current');
+  const access=db.doc('cloudFormatAccess/'+uid);
+  if((await access.get()).data()?.state!=='enabled')throw new Error('ACCESS_FROZEN');
   const current=await h.get();
   if(!current.exists || current.data().generationId!==head)throw new Error('HEAD_CHANGED');
   // Bound expensive server-side reads even when an authenticated client retries.
@@ -82,7 +84,8 @@ async function pruneChunkGeneration(db,uid,{head,target,protectedIds}={},nowMs=D
   if(!valid.some(x=>x.id===target) || keep.has(target))throw new Error('RETENTION_PROTECTED');
   for(let i=0;i<ids.length;i++)await verifyParts(ref(ids[i]),manifests[i]);
   await db.runTransaction(async tx=>{
-    const [latest,...docs]=await tx.getAll(h,...ids.map(ref));
+    const [latest,grant,...docs]=await tx.getAll(h,access,...ids.map(ref));
+    if(grant.data()?.state!=='enabled')throw new Error('ACCESS_FROZEN');
     if(!latest.exists || latest.data().generationId!==head)throw new Error('HEAD_CHANGED');
     docs.forEach((s,i)=>{const m=s.data();validate(m,ids[i]);if(m.pruned)throw new Error('ALREADY_PRUNED');});
     tx.update(ref(target),{pruned:true});

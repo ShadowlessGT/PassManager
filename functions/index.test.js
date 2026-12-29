@@ -28,7 +28,7 @@ test('delete current account removes vault, licence and spent codes before authe
   const { actions, db, auth } = mock();
   assert.deepEqual(await removeOwnAccount('tester', db, auth), { deleted: true });
   assert.deepEqual(actions, [
-    'delete:vaults/tester', 'delete:accessEntitlements/tester',
+    'delete:vaults/tester', 'delete:cloudFormatAccess/tester', 'delete:accessEntitlements/tester',
     'delete:redemptionAttempts/tester', 'delete:playTokensByUser/tester', 'update:createdBy',
     'remove-spent:redeemedBy', 'auth:tester'
   ]);

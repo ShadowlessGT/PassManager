@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, deleteDoc, serverTimestamp,writeBatch } from 'firebase/firestore';
 import {createRequire} from 'node:module';
 const env = await initializeTestEnvironment({ projectId: 'demo-parola-rules', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
 const envelope = () => ({v:1,iterations:600000,salt:'A'.repeat(24),nonce:'B'.repeat(16),ciphertext:'C'.repeat(128),updatedAt:Date.now()});
@@ -9,7 +9,15 @@ const stranger = env.authenticatedContext('stranger').firestore();
 const anon = env.unauthenticatedContext().firestore();
 const vaultOwner = doc(owner,'vaults','owner');
 const generation = doc(owner,'vaults','owner','generations','test');
+async function grant(uid,state='enabled') {
+  await env.withSecurityRulesDisabled(async context=>{
+    await setDoc(doc(context.firestore(),'cloudFormatAccess',uid),{state,revision:1});
+  });
+}
 try {
+  await assertFails(setDoc(doc(owner,'cloudFormatAccess','owner'),{state:'enabled'}));
+  await assertFails(getDoc(doc(stranger,'cloudFormatAccess','owner')));
+  for(const uid of ['chunks-owner','legacy-owner','encrypted-owner','chunk-retention-owner','interrupted-owner'])await grant(uid);
 const {createServer}=await import('vite');
 const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:'custom',logLevel:'silent'});
 try {
@@ -35,6 +43,18 @@ try {
   const assert=(await import('node:assert/strict')).default;
   const chunksDb=env.authenticatedContext('chunks-owner').firestore();
   const big={...envelope(),ciphertext:'C'.repeat(1_200_000)};
+  const ungranted=env.authenticatedContext('no-grant').firestore(),legacyOnly=envelope();
+  await uploadEncryptedGeneration(ungranted,'no-grant',()=> 'no-grant',legacyOnly,null,'device-a',true);
+  const legacyNext={...legacyOnly,nonce:'J'.repeat(16)};
+  await uploadEncryptedGeneration(ungranted,'no-grant',()=> 'no-grant',legacyNext,rev(legacyOnly),'device-a',true);
+  const legacyRoot=(await getDoc(doc(ungranted,'vaults','no-grant'))).data();
+  assert.equal(legacyRoot.vaultId,undefined);
+  await assertSucceeds(setDoc(doc(ungranted,'vaults','no-grant'),{envelope:legacyNext,updatedAt:serverTimestamp()}));
+  await assert.rejects(uploadChunked(ungranted,'no-grant',()=> 'no-grant',big,rev(legacyOnly),'device-a'));
+  await assertSucceeds(getDoc(doc(ungranted,'vaults','no-grant')));
+  await assertFails(setDoc(doc(ungranted,'cloudFormatAccess','no-grant'),{state:'enabled'}));
+  await assertFails(setDoc(doc(owner,'vaults','owner','chunkStaging','a'.repeat(64)),
+    {state:'uploading',createdAt:serverTimestamp()}));
   const next={...big,nonce:'E'.repeat(16)};
   await uploadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner',big,null,'device-a');
   assert.deepEqual(await downloadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner'),big);
@@ -44,6 +64,21 @@ try {
   await assert.rejects(downloadChunked(chunksDb,'chunks-owner',()=> 'other'),/ACCOUNT_CHANGED/);
   assert.equal((await listChunked(chunksDb,'chunks-owner',()=> 'chunks-owner')).length,2);
   const head=(await getDoc(doc(chunksDb,'vaults','chunks-owner','chunkHeads','current'))).data();
+  await grant('archive-guard');
+  const guard=env.authenticatedContext('archive-guard').firestore(),guardRoot=doc(guard,'vaults','archive-guard');
+  const original=envelope(),fakeId='b'.repeat(64);
+  await setDoc(guardRoot,{envelope:original,updatedAt:serverTimestamp()});
+  const stageRef=doc(guard,'vaults','archive-guard','chunkStaging',fakeId);
+  await setDoc(stageRef,{state:'uploading',createdAt:serverTimestamp()});
+  await setDoc(doc(guard,'vaults','archive-guard','chunkGenerations',fakeId,'parts','0'),{data:'AAAA'});
+  const fakeManifest={...((await getDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',head.generationId))).data()),
+    parts:1,revision:1,previous:null};
+  await setDoc(doc(guard,'vaults','archive-guard','chunkGenerations',fakeId),fakeManifest);
+  const batch=writeBatch(guard);
+  batch.update(stageRef,{state:'committed'});
+  batch.set(doc(guard,'vaults','archive-guard','chunkHeads','current'),{generationId:fakeId,
+    vaultId:fakeManifest.vaultId,revision:1,token:fakeManifest.nonce+':'+fakeManifest.updatedAt,updatedAt:serverTimestamp()});
+  await assertFails(batch.commit()); // A legacy root cannot be locked away without its exact archive.
   const incomplete='a'.repeat(64), base=doc(chunksDb,'vaults','chunks-owner','chunkStaging',incomplete);
   await assertSucceeds(setDoc(base,{state:'uploading',createdAt:serverTimestamp()}));
   await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',incomplete,'parts','1'),{data:'AAAA'}));
@@ -63,6 +98,15 @@ try {
   assert.equal(await needsChunkMigration(migratedDb,'legacy-owner',()=> 'legacy-owner'),false);
   await assertFails(setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()}));
   assert.deepEqual(await downloadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner'),upgrade);
+  await grant('legacy-owner','frozen');
+  assert.deepEqual(await downloadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner'),upgrade);
+  await env.withSecurityRulesDisabled(async context=>{
+    const saved=await getDoc(doc(context.firestore(),'vaults','legacy-owner'));
+    assert.deepEqual(saved.data().envelope,legacy);
+  });
+  await assert.rejects(uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',envelope(),rev(upgrade),'device-a'));
+  await assertFails(setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()}));
+  await grant('legacy-owner');
   await assertFails(getDoc(doc(migratedDb,'vaults','legacy-owner')));
   // The original root is archived before legacy reads are blocked.
   const archived=await import('firebase/firestore').then(({collection,getDocs})=>getDocs(collection(migratedDb,'vaults','legacy-owner','generations')));
@@ -213,6 +257,15 @@ try {
   const adminApp=initializeApp({projectId:'demo-parola-rules'},'p016-qa');
   try {
     const admin=getFirestore(adminApp),root=admin.doc('vaults/admin-qa');
+    const {requireMigrationAdmin,changeCloudFormatAccess}=requireFunctions('./cloudFormatAccess');
+    assert.throws(()=>requireMigrationAdmin({auth:{uid:'ordinary',token:{passmanagerAdmin:true}}}),/ADMIN_REQUIRED/);
+    assert.equal(requireMigrationAdmin({auth:{uid:'operator',token:{parolaCloudMigrationAdmin:true}}}),'operator');
+    const change=(state,expectedRevision)=>changeCloudFormatAccess(admin,'operator',
+      {uid:'policy-test',state,expectedRevision},()=>new Date());
+    assert.deepEqual(await change('enabled',0),{state:'enabled',revision:1});
+    await assert.rejects(change('frozen',0),/ACCESS_CONFLICT/);
+    assert.deepEqual(await change('frozen',1),{state:'frozen',revision:2});
+    assert.equal((await admin.doc('cloudFormatAccess/policy-test').collection('events').get()).size,2);
     await root.set({synthetic:true});
     await root.collection('chunkGenerations').doc('generation').collection('parts').doc('0').set({data:'synthetic'});
     let authDeleted=false;

@@ -8,7 +8,7 @@
     "main":  "index.js",
     "scripts":  {
                     "check":  "node --check index.js && node --check playPurchase.js && node --check accountDeletion.js && node --check chunkRetention.js",
-                    "test":  "node --test index.test.js playPurchase.test.js"
+        "test":  "node --test index.test.js playPurchase.test.js cloudFormatAccess.test.js"
                 },
     "overrides": {
                     "faye-websocket": "0.12.0",

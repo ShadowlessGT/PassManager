@@ -63,7 +63,7 @@ export async function pruneEncryptedGenerations(db:Firestore,uid:string,getUid:(
 }
 
 export async function uploadEncryptedGeneration(db:Firestore,uid:string,getUid:()=>string|null,
-  envelope:EncryptedEnvelope,expectedRevision:string|null,deviceId='legacy-device'):Promise<void> {
+  envelope:EncryptedEnvelope,expectedRevision:string|null,deviceId='legacy-device',preserveLegacyFormat=false):Promise<void> {
   if (envelope.ciphertext.length >= 900000) throw new Error('CLOUD_TOO_LARGE');
   const ref = doc(db, 'vaults', uid);
   const nextRef=doc(collection(ref,'generations'),await generationId(envelope));
@@ -82,7 +82,11 @@ export async function uploadEncryptedGeneration(db:Firestore,uid:string,getUid:(
     if(priorRef && current && !priorGeneration?.exists())
       transaction.set(priorRef,{envelope:current,updatedAt:serverTimestamp()});
     if(!nextGeneration.exists())transaction.set(nextRef,{envelope,updatedAt:serverTimestamp()});
-    transaction.set(ref,{envelope,updatedAt:serverTimestamp(),vaultId:saved.data()?.vaultId??newVaultId,
-      revision:(saved.data()?.revision??0)+1,previousRevision:revision,deviceId});
+    if(preserveLegacyFormat && !saved.data()?.vaultId) {
+      transaction.set(ref,{envelope,updatedAt:serverTimestamp()});
+    } else {
+      transaction.set(ref,{envelope,updatedAt:serverTimestamp(),vaultId:saved.data()?.vaultId??newVaultId,
+        revision:(saved.data()?.revision??0)+1,previousRevision:revision,deviceId});
+    }
   });
 }

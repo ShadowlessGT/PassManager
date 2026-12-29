@@ -7,6 +7,7 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
 import {chunkedCloudEnabled, checkCloudCapacity, uploadChunked, downloadChunked, listChunkMetadataPage,downloadChunkGeneration,planChunkPrune,needsChunkMigration} from './chunkedCloud';
+import {cloudFormatMode,type CloudFormatMode} from './cloudFormatPolicy';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -22,8 +23,27 @@ const db = app ? getFirestore(app) : null;
 
 export function cloudUid(): string | null { return auth?.currentUser?.uid ?? null; }
 /** Only call from an explicit user action. Existing cloud consent cannot authorize a format change. */
-export function confirmChunkCloudCompatibility(uid:string):boolean {
+export async function cloudAccountFormat(uid:string):Promise<CloudFormatMode> {
+  if(!chunkedCloudEnabled || !db)return 'legacy';
+  if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+  const [access,head]=await Promise.all([
+    getDocFromServer(doc(db,'cloudFormatAccess',uid)),
+    getDocFromServer(doc(db,'vaults',uid,'chunkHeads','current'))
+  ]);
+  if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+  return cloudFormatMode(access.data()?.state,head.exists());
+}
+export async function checkCloudUploadCapacity(uid:string,length:number):Promise<void> {
+  const mode=await cloudAccountFormat(uid);
+  if(mode==='read-only')throw new Error('CLOUD_FORMAT_FROZEN');
+  if(mode==='legacy') {if(length>=900000)throw new Error('CLOUD_TOO_LARGE');}
+  else checkCloudCapacity(length);
+}
+export async function confirmChunkCloudCompatibility(uid:string):Promise<boolean> {
   if(!chunkedCloudEnabled)return true;
+  const mode=await cloudAccountFormat(uid);
+  if(mode==='read-only')throw new Error('CLOUD_FORMAT_FROZEN');
+  if(mode==='legacy')return true;
   const key='parola.chunk-consent-v1:'+uid;
   if(localStorage.getItem(key)==='yes')return true;
   if(!window.confirm('Segmentierte Cloud-Sicherung aktivieren? Ältere Parola-Versionen können dieses Konto danach nicht mehr für Cloud-Sicherungen verwenden. Lokale Tresore bleiben erhalten.'))return false;
@@ -31,6 +51,7 @@ export function confirmChunkCloudCompatibility(uid:string):boolean {
 }
 export async function cloudNeedsChunkMigration(uid:string):Promise<boolean> {
   if(!chunkedCloudEnabled || !db)return false;
+  if(await cloudAccountFormat(uid)!=='chunked')return false;
   return needsChunkMigration(db,uid,cloudUid);
 }
 export function cloudEmail(): string | null {
@@ -94,14 +115,16 @@ export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:st
   await auth?.authStateReady();
   const uid=requireCloudUser();
   if(uid!==expectedUid)throw new Error('ACCOUNT_CHANGED');
-  checkCloudCapacity(envelope.ciphertext.length);
+  await checkCloudUploadCapacity(uid,envelope.ciphertext.length);
   const authorizedUid=()=>isAllowed && !isAllowed()?null:cloudUid();
-  if(chunkedCloudEnabled) {
+  const mode=await cloudAccountFormat(uid);
+  if(mode==='read-only')throw new Error('CLOUD_FORMAT_FROZEN');
+  if(mode==='chunked') {
     if(import.meta.env.VITE_DELETE_ACCOUNT_BACKEND!=='functions')throw new Error('CLOUD_BACKEND_REQUIRED');
     if(localStorage.getItem('parola.chunk-consent-v1:'+uid)!=='yes')throw new Error('CLOUD_CHUNK_CONSENT');
     await uploadChunked(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId()); return;
   }
-  await uploadEncryptedGeneration(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId());
+  await uploadEncryptedGeneration(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId(),chunkedCloudEnabled);
 }
 
 const pruning=new Set<string>();
@@ -113,7 +136,9 @@ export async function cloudPrune(uid:string,key:CryptoKey,salt:string,isAllowed:
   try {
     if(Date.now()-Number(localStorage.getItem(marker)||0)<86400000)return;
     const owner=()=>isAllowed()?cloudUid():null;
-    if(chunkedCloudEnabled) {
+    const mode=await cloudAccountFormat(uid);
+    if(mode==='read-only')return;
+    if(mode==='chunked') {
       if(!app || import.meta.env.VITE_DELETE_ACCOUNT_BACKEND!=='functions')return;
       const cleanup=httpsCallable(getFunctions(app,'europe-west3'),'cleanupOwnChunkStaging');
       try {await cleanup({uid});}catch {/* Maintenance failures never invalidate a backup. */}

@@ -118,7 +118,8 @@ export async function uploadChunked(db:Firestore,uid:string,getUid:()=>string|nu
     checkUid(uid,getUid);
     if(archive && legacyEnvelope && !archived?.exists())tx.set(archive,{envelope:legacyEnvelope,updatedAt:serverTimestamp()});
     tx.update(staging,{state:'committed'});
-    tx.set(headRef(db,uid),{generationId:id,vaultId:manifest.vaultId,revision:manifest.revision,token:token(envelope),updatedAt:serverTimestamp()});
+    tx.set(headRef(db,uid),{generationId:id,vaultId:manifest.vaultId,revision:manifest.revision,token:token(envelope),
+      updatedAt:serverTimestamp(),...(archive?{legacyArchiveId:archive.id}:{})});
   });
 }
 

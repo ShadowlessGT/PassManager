@@ -1,5 +1,7 @@
 # P0.16 Version 40 – Bereitstellung und Rollback
 
+Historischer Stand `6f1e2da`. Für den aktuellen Kandidaten und die kontobezogene Freigabe gilt der [Migrationsplan](P0-16-ACCOUNT-CLOUD-MIGRATION.md). Der hier genannte AAB-Hash gehört zum früheren Kandidaten.
+
 ## Freigabestatus
 
 **NO-GO für den internen Test und Produktion.** Das signierte AAB ist lokal vorbereitet. Es wurden keine Firebase-Ressourcen geändert und keine Play-Veröffentlichung oder Samsung-Installation durchgeführt. Ein Konto, das erstmals auf Chunks umgestellt wurde, verliert bei älteren Clients den Cloud-Zugriff. Lokale Tresore bleiben erhalten. Die zwingende Anforderung uneingeschränkter Versionskoexistenz ist damit nicht erfüllt. Vor einer Freigabe ist eine geprüfte Koexistenzlösung oder eine ausdrücklich genehmigte Einschränkung für ein isoliertes Testkonto erforderlich.
