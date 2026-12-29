@@ -6,4 +6,6 @@ Geprüft wurden TypeScript-Build, synthetische Storage- und Importtests, Firesto
 
 Offene P0-Nachweise umfassen Android-Update mit gefülltem synthetischem Tresor, Abbrüche und Speichermangel, dauerhafte Hintergrundsicherung, Aufbewahrung, große Anhänge, plattformübergreifende Wiederherstellung, Browser-End-to-End und unabhängige Prüfung. Ein echter Cloud-Test mit Kundendaten ist nicht erfolgt. Die bekannte Produktionsursache bleibt unbewiesen. Keine Produktionsinstallation wurde verändert.
 
-Nächster Schritt ist ein isolierter Android-Update-Test und die Prüfung eines regulären signierten Builds. Die betroffene Installation darf erst nach separatem, lokal verifiziertem verschlüsseltem Export und ausdrücklicher Freigabe aktualisiert werden.
+Ein isolierter Android-Test hat den Wechsel von einer synthetischen Emergency-Installation 38 auf die reguläre Debug-Version 39 mit erhaltener und lokal entschlüsselter nativer Generation praktisch bestätigt. Der reguläre Release-Build wurde lokal mit dem Upload-Schlüssel signiert und geprüft. Die Play-signierte Aktualisierung wurde auf diesem Weg nicht getestet.
+
+Die Sicherheitsabnahme bleibt gesperrt. Insbesondere fehlen Nachweise für Speichermangel und Unterbrechungen auf Android, zuverlässige Hintergrundausführung, sichere Aufbewahrungsgrenzen, große Anhänge, plattformübergreifende Wiederherstellung und unabhängige Prüfung. Die betroffene Installation darf erst nach separatem, lokal verifiziertem verschlüsseltem Export und ausdrücklicher Freigabe aktualisiert werden.
