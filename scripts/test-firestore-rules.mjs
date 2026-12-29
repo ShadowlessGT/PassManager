@@ -10,7 +10,7 @@ const vaultOwner = doc(owner,'vaults','owner');
 const generation = doc(owner,'vaults','owner','generations','test');
 try {
 const {createServer}=await import('vite');
-const vite=await createServer({configFile:false,server:{middlewareMode:true},appType:'custom',logLevel:'silent'});
+const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:'custom',logLevel:'silent'});
 try {
   const {uploadEncryptedGeneration}=await vite.ssrLoadModule('/src/cloudGenerations.ts');
   const backupDb=env.authenticatedContext('backup-owner').firestore();

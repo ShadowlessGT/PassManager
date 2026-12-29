@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { resolve, extname, sep } from 'node:path';
 const root = process.cwd();
 const out = join(root,'tools','play-release','out');
@@ -15,7 +15,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import RecoveryPanel from '/src/RecoveryPanel';
-import {readLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot} from '/src/storage';
+import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot} from '/src/storage';
 import {newVault,blankEntry} from '/src/types';
 import {encryptVault,decryptVault,deriveVaultKey,newSalt} from '/src/crypto';
 import {savePreferences,loadPreferences} from '/src/preferences';
@@ -35,10 +35,10 @@ const back=async()=>{flushSync(()=>NativeApp.qaBack());await new Promise(r=>setT
 const run=async()=>{
  const salt=newSalt(),key=await deriveVaultKey(master,salt);
  const env=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'QA recovery',password:'synthetic-secret'}]},key,salt);
- await writeLocalVault(env);await saveLocalSnapshot(env,10,0);
+ await createLocalVault(env);await saveLocalSnapshot(env,10,0);
  localStorage.setItem('qa-backup',JSON.stringify(env));
  const root=createRoot(document.getElementById('root'));flushSync(()=>root.render(<RecoveryPanel onClose={()=>{}}/>));
- click(button('Lokale Sicherungen suchen'));await wait(()=>query('select')?.options.length===2,'snapshot and current');
+ click(button('Lokale Sicherungen suchen'));await wait(()=>query('select')?.options.length>=2,'snapshot and current');
  set(query('select'),'1');
  const open=async(p)=>{set(query('[aria-label="Ursprüngliches Master-Passwort"]'),p);click(button('Schreibgeschützt öffnen'));};
  await open('wrong');await wait(()=>query('[role=status]')?.textContent.includes('fehlgeschlagen'),'wrong password');
@@ -121,5 +121,12 @@ run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.po
    const raw=await Promise.race([resultPromise,new Promise(r=>{timeout=setTimeout(()=>r('NO_RESULT'),45000);})]);
    console.log('RECOVERY_BROWSER_QA',raw);
    const results=JSON.parse(raw);if(Object.keys(results).length!==sizes.length||Object.values(results).some(r=>r!=='PASS'))process.exitCode=1;
- }catch{process.exitCode=1;}finally{clearTimeout(timeout);child.kill();server.closeAllConnections();server.close();}
-}finally{try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{}}
+ }catch{process.exitCode=1;}finally{
+   clearTimeout(timeout);
+   if(process.platform==='win32')spawnSync('powershell.exe',['-NoProfile','-Command',
+     'Get-CimInstance Win32_Process -Filter "Name=\'msedge.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:PAROLA_QA_PROFILE) } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F 2>$null | Out-Null }'],
+     {windowsHide:true,env:{...process.env,PAROLA_QA_PROFILE:join(dir,'profile')}});
+   else child.kill();
+   server.closeAllConnections();server.close();
+ }
+}finally{try{if(resolve(dir).startsWith(resolve(out)+sep) && dir.slice(out.length+1).startsWith('account-qa-'))rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{}}

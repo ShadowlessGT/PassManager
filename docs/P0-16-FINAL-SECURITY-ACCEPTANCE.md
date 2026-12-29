@@ -1,6 +1,6 @@
 # P0.16 Sicherheitsabnahme
 
-Status gesperrt. Die Implementierung ist noch nicht produktionsreif. Freigabe für Play, OTA, produktive Regeln oder Infrastruktur wurde nicht erteilt.
+Produktionsabnahme gesperrt. Die Implementierung ist noch nicht produktionsreif. Ausschließlich der interne Testrelease 39 wurde freigegeben. Öffentlicher Play-Release, OTA und Änderungen an produktiven Regeln oder Infrastruktur bleiben gesperrt.
 
 Geprüft wurden TypeScript-Build, synthetische Storage- und Importtests, Firestore-Regeln sowie Upload-Idempotenz im Demo-Emulator und der Android-Debug-Build mit JVM-Tests. Ein zunächst fehlgeschlagener Test verglich Objektreferenzen statt Inhalte und wurde korrigiert.
 
@@ -8,4 +8,4 @@ Offene P0-Nachweise umfassen Android-Update mit gefülltem synthetischem Tresor,
 
 Ein isolierter Android-Test hat den Wechsel von einer synthetischen Emergency-Installation 38 auf die reguläre Debug-Version 39 mit erhaltener und lokal entschlüsselter nativer Generation praktisch bestätigt. Der reguläre Release-Build wurde lokal mit dem Upload-Schlüssel signiert und geprüft. Die Play-signierte Aktualisierung wurde auf diesem Weg nicht getestet.
 
-Die Sicherheitsabnahme bleibt gesperrt. Insbesondere fehlen Nachweise für Speichermangel und Unterbrechungen auf Android, zuverlässige Hintergrundausführung, sichere Aufbewahrungsgrenzen, große Anhänge, plattformübergreifende Wiederherstellung und unabhängige Prüfung. Die betroffene Installation darf erst nach separatem, lokal verifiziertem verschlüsseltem Export und ausdrücklicher Freigabe aktualisiert werden.
+Die vollständige Sicherheitsabnahme bleibt gesperrt. Insbesondere fehlen Nachweise für Speichermangel und Unterbrechungen auf Android, zuverlässige Hintergrundausführung, sichere Aufbewahrungsgrenzen, große Anhänge, plattformübergreifende Wiederherstellung und unabhängige Prüfung. Version 39 schützt WebView-Dateien vor dem ersten regulären Start und hält vorhandene Snapshots zurück. Die ursprünglichen Parola-Einträge wurden nicht wiederhergestellt. Der Nutzer wählt den separaten Import der vorhandenen PasswordSafe-Quelle. Eine Installation auf dem Samsung wurde nicht vorgenommen.

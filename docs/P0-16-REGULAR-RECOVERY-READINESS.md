@@ -25,6 +25,14 @@ Automatische Snapshot-Löschung ist ausgesetzt. Cloud-Zustimmung aus früheren V
 3. In der regulären App den separaten PasswordSafe-Import vorbereiten, ein neues Parola-Master-Passwort lokal setzen und die ursprüngliche CSV oder eine unterstützte .db auswählen. Vorschau und Anzahl prüfen. Cloud-Sicherung bleibt pausiert.
 4. Nach dem Import den neuen Tresor als verschlüsselte .parola-Datei separat sichern und erneut lokal prüfen.
 
+## Interner Testrelease
+
+Google Play zeigte Version 39 (0.7.21) als für interne Tester verfügbar. Nur die zuvor ausgewählte Liste TamerGT mit einem Konto blieb aktiviert. Der Produktionskanal wurde nicht geändert. Der Upload wurde mit SHA-256 `228B049E66DBF9024BE54AE8C024AF1561FB35173F7982F226DA9583EB04B49F` geprüft.
+
+Play meldete neun nicht mehr unterstützte Gerätemodelle, darunter zwei Telefone. Die Telefonliste enthielt kein Galaxy S24 Ultra. Native Debug-Symbole wurden nicht hochgeladen. Eine Installation auf dem Samsung oder ein erfolgreicher Import dort wurde nicht bestätigt.
+
+Der isolierte Browser-Recovery-Test bestand nach Anpassung einer veralteten Testannahme. Die Firestore-Emulatortests bestanden nach Abschalten des Vite-Dateiwächters für den Testlauf. Die zunächst fehlgeschlagenen Läufe zeigten einen veralteten Fixture-Aufruf und eine Windows-Dateisperre durch das Browser-Testprofil.
+
 ## Verbleibende Risiken
 
 WebView kann beim Start eigene Speicherdateien verändern. Der Emulator belegt keinen Erhalt aller Datenbankreste auf dem Samsung. Automatische Aufbewahrungsgrenzen, Android-Abbruchtests, Hintergrundsicherung, große Anhänge und plattformübergreifende Wiederherstellung sind noch nicht vollständig abgesichert. Die Sicherheitsabnahme bleibt offen. Es wurde kein ursprünglicher Tresor als gerettet bestätigt.

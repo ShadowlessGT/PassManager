@@ -11,9 +11,11 @@
 | Firestore-Regeln | 21 Emulator-Assertions | Geprüft |
 | Android Java | Gradle Debug und JVM-Tests | Geprüft |
 | Prozessabbruch in jeder Phase, voller Datenträger | Gerät und Fehler-Injektion | Offen |
-| Android-Update, WebView, OTA und Rollback | Isolierte synthetische Installationen | Offen |
+| Android-Update und WebView | Isolierte synthetische Installationen, native Vorabkopie und Import-Tresor | Teilweise geprüft |
+| OTA und Rollback | Isolierte synthetische Installationen | Offen |
 | Offline-Hintergrund, große Anhänge, mehrere Geräte | Praktische Langzeit- und Konflikttests | Offen |
-| Browser und plattformübergreifende Wiederherstellung | End-to-End-Prüfung | Offen |
+| Browser-Wiederherstellung | Lokale und Cloud-Quelle mit synthetischen Daten im Browser | Geprüft |
+| Plattformübergreifende Wiederherstellung | End-to-End-Prüfung | Offen |
 | Unabhängige Sicherheitsprüfung | Externe Prüfung | Offen |
 
 Die Testdouble-Tests simulieren keine reale IndexedDB-Dauerhaftigkeit oder Android-Prozessabbrüche. Keine destruktiven Tests auf dem Produktionsgerät.
