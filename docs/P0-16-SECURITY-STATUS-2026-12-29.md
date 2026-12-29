@@ -4,6 +4,8 @@ Stand der Härtung auf `main` ausgehend von `3c22e2a`. Diese Matrix ersetzt frü
 
 „Praktisch“ bezeichnet ausschließlich synthetische Daten in isolierten Testumgebungen. Ein Testtresor ist kein Nachweis für die Wiederherstellung des ursprünglichen persönlichen Tresors. Produktionsreife bleibt für die Gesamtarchitektur offen.
 
+Quellstand der Härtung `85d44cd` mit Vorstufen `1c4f692` und `739efb0`. Die in der Tabelle als nachfolgender Quellstand bezeichneten Korrekturen sind in `85d44cd` enthalten.
+
 ## Sicherheitsmatrix
 
 | Anforderung | Implementierung | Automatisierter / praktischer Nachweis | Wiederherstellung | Restrisiko / Blocker | Kosten | Quellstand |
@@ -30,6 +32,8 @@ Stand der Härtung auf `main` ausgehend von `3c22e2a`. Diese Matrix ersetzt frü
 
 - `npm test -- --run` mit 193 Tests in 45 Dateien. `npm run build`, Browser-QA und Firestore-Emulator-Regeltests separat ausführen.
 - Android `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`. Der Release-Build ist lokal unsigniert und wird nicht veröffentlicht.
+- Die 14 Backend-Tests liefen unter Node 22. Browser-QA und Firestore-Emulator einschließlich Regeltests waren erfolgreich.
+- Der Android-Übergang 38→39 wurde auf einer frischen dedizierten AVD mit synthetischer Kopie durchgeführt. Nach einem UI-Timing-Fehler wurde die Prüfung auf dem bereits aktualisierten Teststand fortgesetzt und die Kopie erfolgreich entschlüsselt.
 - `scripts/test-p016-storage-faults.py`, `scripts/test-p016-idb-interruption.py` und `scripts/test-p016-ota-rollback.py` verwenden ausschließlich explizit geprüfte dedizierte Emulatoren und synthetische Daten.
 - Der Vorfall vom 28./29.12. wurde als synthetischer möglicher Fehlerpfad untersucht. Seine tatsächliche Ursache ist unbewiesen.
 - `npm audit` für Root und Functions meldete zum Prüfzeitpunkt keine bekannten Schwachstellen. Abhängigkeiten und Advisories ändern sich. Eigene Codeprüfung ergänzte Restore-CAS und entfernte ungenutzte destruktive Pfade.
