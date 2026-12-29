@@ -54,6 +54,18 @@ try {
   const outcomes=await Promise.allSettled(competing.map((e,i)=>uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',e,rev(upgrade),'device-'+i)));
   assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
   assert.equal((await listChunked(migratedDb,'legacy-owner',()=> 'legacy-owner')).length,2);
+  const {deriveVaultKey,newSalt,encryptVault,decryptVault}=await vite.ssrLoadModule('/src/crypto.ts');
+  const {newVault,blankEntry}=await vite.ssrLoadModule('/src/types.ts');
+  const salt=newSalt(), key=await deriveVaultKey('synthetic cloud test password',salt);
+  const data={...newVault(),entries:[{...blankEntry(),title:'Synthetic large vault',description:'X'.repeat(1_000_000)}]};
+  const encrypted=await encryptVault(data,key,salt);
+  const encryptedDb=env.authenticatedContext('encrypted-owner').firestore();
+  await uploadChunked(encryptedDb,'encrypted-owner',()=> 'encrypted-owner',encrypted,null,'device-c');
+  assert.deepEqual(await decryptVault(await downloadChunked(encryptedDb,'encrypted-owner',()=> 'encrypted-owner'),key),data);
+  const interruptedDb=env.authenticatedContext('interrupted-owner').firestore();
+  let checks=0;
+  await assert.rejects(uploadChunked(interruptedDb,'interrupted-owner',()=>++checks<4?'interrupted-owner':null,big,null,'device-d'),/ACCOUNT_CHANGED/);
+  assert.equal((await getDoc(doc(interruptedDb,'vaults','interrupted-owner','chunkHeads','current'))).exists(),false);
 } finally {await vite.close();}
 
 await assertFails(getDoc(doc(anon,'vaults','owner')));
