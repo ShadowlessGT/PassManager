@@ -1,6 +1,7 @@
 import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
 import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
+import {cloudCiphertextFits} from './chunkedCloud';
 import { inspectLocalVault } from './storage';
 import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1236,7 +1237,7 @@ export default function App() {
       if(!latest.entries.length) throw new Error('Leere Tresore werden nicht in die Cloud gesichert.');
       const payload=backupData(latest,preferences,true);
       const stored=await encryptVault(payload,key,salt);
-      if(stored.ciphertext.length>=900000)throw new Error('CLOUD_TOO_LARGE');
+      if(!cloudCiphertextFits(stored.ciphertext.length))throw new Error('CLOUD_TOO_LARGE');
       const previous=await cloudDownload(uid);
       if(previous){
         try {

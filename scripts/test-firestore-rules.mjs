@@ -26,6 +26,34 @@ try {
   const {collection,getDocs}=await import('firebase/firestore');
   const generations=await getDocs(collection(backupDb,'vaults','backup-owner','generations'));
   if(generations.size!==2)throw Error('Unexpected generation count');
+  const {uploadChunked,downloadChunked,listChunked}=await vite.ssrLoadModule('/src/chunkedCloud.ts');
+  const assert=(await import('node:assert/strict')).default;
+  const chunksDb=env.authenticatedContext('chunks-owner').firestore();
+  const big={...envelope(),ciphertext:'C'.repeat(1_200_000)};
+  const next={...big,nonce:'E'.repeat(16)};
+  await uploadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner',big,null,'device-a');
+  assert.deepEqual(await downloadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner'),big);
+  await uploadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner',big,null,'device-a');
+  await uploadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner',next,rev(big),'device-b');
+  await assert.rejects(uploadChunked(chunksDb,'chunks-owner',()=> 'chunks-owner',envelope(),rev(big),'device-a'),/CLOUD_CONFLICT/);
+  await assert.rejects(downloadChunked(chunksDb,'chunks-owner',()=> 'other'),/ACCOUNT_CHANGED/);
+  assert.equal((await listChunked(chunksDb,'chunks-owner',()=> 'chunks-owner')).length,2);
+  const head=(await getDoc(doc(chunksDb,'vaults','chunks-owner','chunkHeads','current'))).data();
+  await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner'),{envelope:envelope(),updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',head.generationId,'parts','0'),{data:'X'}));
+  await assertFails(getDoc(doc(stranger,'vaults','chunks-owner','chunkHeads','current')));
+  await assertFails(deleteDoc(doc(chunksDb,'vaults','chunks-owner','chunkHeads','current')));
+  const migratedDb=env.authenticatedContext('legacy-owner').firestore();
+  const legacy=envelope(), upgrade={...envelope(),nonce:'F'.repeat(16)};
+  await setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()});
+  await uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',upgrade,rev(legacy),'device-a');
+  assert.deepEqual(await downloadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner'),upgrade);
+  assert.deepEqual((await getDoc(doc(migratedDb,'vaults','legacy-owner'))).data().envelope,legacy);
+  await assertFails(deleteDoc(doc(migratedDb,'vaults','legacy-owner')));
+  const competing=[{...envelope(),nonce:'G'.repeat(16)},{...envelope(),nonce:'H'.repeat(16)}];
+  const outcomes=await Promise.allSettled(competing.map((e,i)=>uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',e,rev(upgrade),'device-'+i)));
+  assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal((await listChunked(migratedDb,'legacy-owner',()=> 'legacy-owner')).length,2);
 } finally {await vite.close();}
 
 await assertFails(getDoc(doc(anon,'vaults','owner')));

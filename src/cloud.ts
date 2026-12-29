@@ -6,6 +6,7 @@ import { getFirestore, doc, getDocFromServer, deleteDoc, collection, getDocsFrom
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration} from './cloudGenerations';
+import {chunkedCloudEnabled, uploadChunked, downloadChunked, listChunked} from './chunkedCloud';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -70,10 +71,18 @@ function requireCloudUser(): string {
   return auth.currentUser.uid;
 }
 
+function cloudDeviceId():string {
+  const key='parola.cloud.deviceId.v1';
+  let id=localStorage.getItem(key);
+  if(!id) {id=crypto.randomUUID(); localStorage.setItem(key,id);}
+  return id;
+}
+
 export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:string|null,expectedUid:string):Promise<void> {
   await auth?.authStateReady();
   const uid=requireCloudUser();
   if(uid!==expectedUid)throw new Error('ACCOUNT_CHANGED');
+  if(chunkedCloudEnabled) {await uploadChunked(db!,uid,cloudUid,envelope,expectedRevision,cloudDeviceId()); return;}
   await uploadEncryptedGeneration(db!,uid,cloudUid,envelope,expectedRevision);
 }
 
@@ -81,6 +90,7 @@ export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelo
   await auth?.authStateReady();
   const uid = requireCloudUser();
   if(uid!==expectedUid)throw new Error('ACCOUNT_CHANGED');
+  if(chunkedCloudEnabled)return downloadChunked(db!,uid,cloudUid);
   const snapshot = await getDocFromServer(doc(db!, 'vaults', uid));
   if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
   if (!snapshot.exists()) return null;
@@ -94,9 +104,13 @@ export async function cloudGenerations(expectedUid:string):Promise<{id:string; e
   const uid=requireCloudUser();
   if(uid!==expectedUid) throw new Error('ACCOUNT_CHANGED');
   const result=await getDocsFromServer(query(collection(db!,'vaults',uid,'generations'),orderBy('updatedAt','desc'),limit(30)));
+  const chunks=chunkedCloudEnabled?await listChunked(db!,uid,cloudUid):[];
+  const legacy=chunkedCloudEnabled?await getDocFromServer(doc(db!,'vaults',uid)):null;
   if(cloudUid()!==uid) throw new Error('ACCOUNT_CHANGED');
-  return result.docs.map(d=>({id:d.id,envelope:d.data().envelope as EncryptedEnvelope,
-    createdAt:d.data().updatedAt?.toMillis?.() ?? 0}));
+  const entries=[...chunks,...result.docs.map(d=>({id:d.id,envelope:d.data().envelope as EncryptedEnvelope,
+    createdAt:d.data().updatedAt?.toMillis?.() ?? 0}))];
+  if(legacy?.exists())entries.push({id:'legacy-root',envelope:legacy.data().envelope as EncryptedEnvelope,createdAt:legacy.data().updatedAt?.toMillis?.() ?? 0});
+  return entries.filter((e,i)=>entries.findIndex(x=>x.envelope.nonce===e.envelope.nonce && x.envelope.updatedAt===e.envelope.updatedAt)===i).slice(0,30);
 }
 
 export function onCloudEmailChange(callback: (email: string | null, uid: string | null) => void): () => void {
@@ -119,6 +133,10 @@ export async function cloudDeleteAccount(accountPassword: string): Promise<void>
     throw new Error('Kontopasswort erforderlich.');
   }
   const uid = user.uid;
+
+  // Chunk subcollections require trusted server-side cleanup. Never partially delete them.
+  if(chunkedCloudEnabled && import.meta.env.VITE_DELETE_ACCOUNT_BACKEND !== 'functions')
+    throw new Error('SERVER_CLEANUP_REQUIRED: Versionierte Sicherungen benötigen eine serverseitige Kontolöschung.');
 
   if (import.meta.env.VITE_DELETE_ACCOUNT_BACKEND === 'functions') {
     if (!app) throw new Error('Firebase fehlt.');
