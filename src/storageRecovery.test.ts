@@ -166,6 +166,12 @@ describe('encrypted cloud outbox',()=>{
 });
 
 describe('generation metadata',()=>{
+ it('refuses to advance a damaged active pointer',async()=>{
+   const records=database({current:env(1),'vault-meta:active':{format:'parola-encrypted-v1',revision:4,vaultId:'v',generationId:'g',sha256:'damaged'}});
+   await expect(writeLocalVault(env(2),env(1))).rejects.toThrow();
+   expect(records.get('current')).toEqual(env(1));
+   expect(records.get('vault-meta:active')).toMatchObject({revision:4,sha256:'damaged'});
+ });
  it('chains revisions and detects a mismatched active digest',async()=>{
    const records=database({current:env(1)});
    const {inspectLocalVault,listStoredGenerations,readStoredGeneration}=await import('./storage');

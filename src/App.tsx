@@ -1064,6 +1064,7 @@ export default function App() {
       if(!encrypted || encrypted.salt!==salt)throw new Error('Sicherung nicht vorhanden oder nicht mit aktuellem Master-Passwort verwendbar.');
       validateImportedVault(await decryptVault(encrypted,key));
       if(!window.confirm('Den aktuellen Tresor durch diese geprüfte, ältere lokale Sicherung ersetzen? Der bisherige Tresor bleibt als verschlüsselte Rückfallkopie erhalten.'))return;
+      const uid=cloudUid(); if(uid)setCloudConsent(uid,false);
       await disableDeviceUnlock();
       setDeviceEnabled(false);
       await replaceVaultWithVerifiedCloudCopy(encrypted);
@@ -1130,8 +1131,13 @@ export default function App() {
     const newVaultSalt = newSalt();
     const nextKey = await deriveVaultKey(next, newVaultSalt);
     const replacement = await encryptVault(clear, nextKey, newVaultSalt);
+    const uid=cloudUid(), cloudState=uid?readCloudState(uid):null;
+    const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled
+      ? {uid,envelope:await encryptVault(backupData(clear,preferences,true),nextKey,newVaultSalt),
+        expectedRevision:cloudState.revision,count:clear.entries.length,sourceNonce:replacement.nonce} : undefined;
     await saveReplica(replacement);
-    await replaceVaultAfterPasswordChange(replacement,encrypted);
+    await replaceVaultAfterPasswordChange(replacement,encrypted,pending);
+    if(pending)setBackupStatusVersion(v=>v+1);
     persistedEnvelope.current=replacement;
     // Current UI is now bound to the new key, even if removing an obsolete
     // biometric key fails afterward.
@@ -1291,6 +1297,7 @@ export default function App() {
       const remoteKey=await deriveVaultKey(restorePassword,restoreCandidate.salt);
       const replacement=await encryptVault(merged,remoteKey,restoreCandidate.salt);
       if(!dataRef.current||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
+      setCloudConsent(uid,false);
       await disableDeviceUnlock();
       setDeviceEnabled(false);
       if(!dataRef.current||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
@@ -1312,6 +1319,7 @@ export default function App() {
     setCloudBusy(true); setCloudError('');
     try {
       await writes.current;
+      const uid=cloudUid(); if(uid)setCloudConsent(uid,false);
       await disableDeviceUnlock();
       setDeviceEnabled(false);
       if (!await restorePreviousLocalVault()) throw new Error('Keine vorherige lokale Sicherung gefunden.');

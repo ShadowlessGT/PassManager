@@ -10,6 +10,24 @@ import static org.junit.Assert.*;
 
 public class WebViewPreservationTest {
     @Rule public TemporaryFolder temp=new TemporaryFolder();
+    @Test public void interruptedCopyNeverMarksCompleteAndCanRetry() throws Exception {
+        File app=temp.newFolder("interrupted-app").getCanonicalFile(), backup=temp.newFolder("interrupted-backup").getCanonicalFile();
+        File web=new File(app,"app_webview/Default");assertTrue(web.mkdirs());
+        File data=new File(web,"000001.log");byte[] original={4,5,6};Files.write(data.toPath(),original);
+        try {
+            WebViewPreservation.preserve(app,backup,file -> {throw new IOException("simulated full storage");});
+            fail("Expected interruption");
+        } catch(IOException expected) { }
+        File base=new File(backup,"p016-webview-preservation");
+        for(File partial:base.listFiles())assertFalse(new File(partial,"complete").exists());
+        assertArrayEquals(original,Files.readAllBytes(data.toPath()));
+        WebViewPreservation.preserve(app,backup);
+        int complete=0;
+        for(File snapshot:base.listFiles())if(new File(snapshot,"complete").exists()) {
+            complete++;assertArrayEquals(original,Files.readAllBytes(new File(snapshot,"app_webview/Default/000001.log").toPath()));
+        }
+        assertEquals(1,complete);
+    }
     @Test public void preservesBeforeWebViewChangesAndDoesNotReplaceSnapshot() throws Exception {
         File app=temp.newFolder("app").getCanonicalFile(), backup=temp.newFolder("backup").getCanonicalFile();
         File db=new File(app,"app_webview/Default/IndexedDB/test.leveldb");assertTrue(db.mkdirs());

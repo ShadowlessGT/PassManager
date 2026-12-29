@@ -15,7 +15,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import RecoveryPanel from '/src/RecoveryPanel';
-import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot} from '/src/storage';
+import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot,inspectLocalVault} from '/src/storage';
 import {newVault,blankEntry} from '/src/types';
 import {encryptVault,decryptVault,deriveVaultKey,newSalt} from '/src/crypto';
 import {savePreferences,loadPreferences} from '/src/preferences';
@@ -36,6 +36,14 @@ const run=async()=>{
  const salt=newSalt(),key=await deriveVaultKey(master,salt);
  const env=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'QA recovery',password:'synthetic-secret'}]},key,salt);
  await createLocalVault(env);await saveLocalSnapshot(env,10,0);
+ const changed=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'Uncommitted'}]},key,salt);
+ const put=IDBObjectStore.prototype.put;
+ IDBObjectStore.prototype.put=function(value,key){const request=put.call(this,value,key);if(key==='current')this.transaction.abort();return request;};
+ let aborted=false;
+ try{await writeLocalVault(changed,env);}catch{aborted=true;}finally{IDBObjectStore.prototype.put=put;}
+ check(aborted,'injected transaction abort');
+ check(JSON.stringify(await readLocalVault())===JSON.stringify(env),'abort preserves active vault');
+ check(await inspectLocalVault()==='existing','abort preserves valid metadata');
  localStorage.setItem('qa-backup',JSON.stringify(env));
  const root=createRoot(document.getElementById('root'));flushSync(()=>root.render(<RecoveryPanel onClose={()=>{}}/>));
  click(button('Lokale Sicherungen suchen'));await wait(()=>query('select')?.options.length>=2,'snapshot and current');

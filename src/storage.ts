@@ -71,6 +71,7 @@ export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expec
 export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
   const digest=await envelopeDigest(envelope);
+  const expectedDigest=await envelopeDigest(expected);
   const db = await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -86,6 +87,8 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
         const metadata=store.get(ACTIVE_META);
         metadata.onsuccess=()=>{
           const old=metadata.result as GenerationMetadata|undefined;
+          if(old && (old.format!=='parola-encrypted-v1' || !Number.isSafeInteger(old.revision) || old.revision<1 ||
+            !old.vaultId || !old.generationId || old.sha256!==expectedDigest)) {conflict=true;tx.abort();return;}
           const next=generationMetadata(digest,old);
           store.put(current,'recovery:'+(old?.generationId??crypto.randomUUID()));
           store.put(envelope,'generation:'+next.generationId);
@@ -105,9 +108,9 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
 /** Atomic master-password rotation: remove all older password-derived local
  * ciphertext copies. Never leave an old recovery copy accessible with old key.
  */
-export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelope, expected: EncryptedEnvelope): Promise<void> {
+export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelope, expected: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   // Old copies remain recoverable with their original password.
-  await writeLocalVault(envelope,expected);
+  await writeLocalVault(envelope,expected,pending);
 }
 
 /** Local-only emergency deletion. Cloud backups are never touched. This cannot
