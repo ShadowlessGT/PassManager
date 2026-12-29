@@ -67,7 +67,12 @@ try {
         $certificate = @(& $keytool -list -v -keystore $KeyStore -alias parola -storepass:env PAROLA_VERIFY_STORE 2>&1) -join "`n"
         $keytoolExit = $LASTEXITCODE
     } finally { $ErrorActionPreference = $previousPreference }
-    if ($keytoolExit -ne 0) { throw 'SIGN_STORE_ACCESS' }
+    if ($keytoolExit -ne 0) {
+        if ($certificate -match '(?i)password was incorrect|password was wrong|Passwort war falsch|tampered with|UnrecoverableKeyException') {
+            throw 'SIGN_STORE_PASSWORD'
+        }
+        throw 'SIGN_STORE_ACCESS'
+    }
     if ($certificate -notmatch 'A8:A4:69:04:0A:76:7D:A4:F3:0A:F2:AF:7C:FB:01:36:BE:8E:AF:28:33:13:3D:8B:04:47:10:0C:1F:CD:3E:43') {
         throw 'SIGN_CERT_MISMATCH'
     }
