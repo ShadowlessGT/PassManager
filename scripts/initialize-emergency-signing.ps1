@@ -9,6 +9,12 @@ if (Test-Path -LiteralPath $SigningVault) { throw 'Signing configuration already
 $keytool = 'C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe'
 if (-not (Test-Path -LiteralPath $keytool)) { throw 'Android Studio keytool missing.' }
 if ($GraphicalPrompt) {
+    function ConvertTo-ParolaSecureInput([string]$Text) {
+        $secure = New-Object System.Security.SecureString
+        foreach ($character in $Text.ToCharArray()) { $secure.AppendChar($character) }
+        $secure.MakeReadOnly()
+        return $secure
+    }
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     $form = New-Object Windows.Forms.Form
@@ -44,8 +50,8 @@ if ($GraphicalPrompt) {
     try {
         if ($form.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { throw 'Signierung abgebrochen.' }
         if (-not $storeBox.Text -or -not $keyBox.Text) { throw 'Passwörter fehlen.' }
-        $store = ConvertTo-SecureString $storeBox.Text -AsPlainText -Force
-        $key = ConvertTo-SecureString $keyBox.Text -AsPlainText -Force
+        $store = ConvertTo-ParolaSecureInput $storeBox.Text
+        $key = ConvertTo-ParolaSecureInput $keyBox.Text
     } finally {
         $storeBox.Clear()
         $keyBox.Clear()
