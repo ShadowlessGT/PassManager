@@ -93,6 +93,25 @@ describe('storage recovery safety',()=>{
 });
 
 describe('durable vault revisions',()=>{
+ it('creates an explicitly separate import vault without losing prior records',async()=>{
+   const {createSeparateImportVault}=await import('./storage');
+   const records=database({current:env(1),'snapshot:1234567890123':env(1),'vault-meta:active':{revision:1}});
+   await expect(createSeparateImportVault(env(2),env(9))).rejects.toThrow();
+   expect(records.get('current')).toEqual(env(1));
+   await createSeparateImportVault(env(2),env(1));
+   expect(records.get('current')).toEqual(env(2));
+   expect(records.get('snapshot:1234567890123')).toEqual(env(1));
+   expect([...records.entries()].some(([k,v])=>k.startsWith('recovery:')&&v===records.get('current'))).toBe(false);
+   expect([...records.entries()].filter(([k])=>k.startsWith('recovery:')).map(([,v])=>v)).toEqual([env(1)]);
+   expect([...records.keys()].some(k=>k.startsWith('vault-meta:archive:'))).toBe(true);
+ });
+ it('never prunes historical snapshots when saving a new one',async()=>{
+   const {saveLocalSnapshot}=await import('./storage');
+   const records=database({current:env(2),'snapshot:1234567890123':env(1)});
+   expect(await saveLocalSnapshot(env(2),1,0,1234567890999)).toBe(true);
+   expect(records.get('snapshot:1234567890123')).toEqual(env(1));
+   expect(records.get('snapshot:1234567890999')).toEqual(env(2));
+ });
  it('preserves the previous encrypted revision on every write',async()=>{
    const records=database({current:env(1)});
    await writeLocalVault(env(2),env(1));

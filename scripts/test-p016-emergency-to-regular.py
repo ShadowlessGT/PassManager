@@ -59,7 +59,7 @@ if not regular:
     adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk")
 if "versionCode=39" not in adb("shell", "dumpsys", "package", package):
     raise RuntimeError("Version 39 not installed")
-adb("shell", "am", "start", "-n", package + "/.MainActivity")
+adb("shell", "am", "start", "-n", package + "/.RecoveryGateActivity")
 items = wait_text("Notfallzugriff / Sicherungen")
 if not any("Nativen forensischen Zugriff" in n.get("text", "") for n in items):
     tap(next(n for n in items if "Notfallzugriff / Sicherungen" in n.get("text", "")))

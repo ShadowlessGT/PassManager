@@ -1,5 +1,5 @@
 import type { EncryptedEnvelope } from './crypto';
-import { snapshotDue, keepNewestSnapshots } from './snapshotPolicy';
+import { snapshotDue } from './snapshotPolicy';
 
 const DB_NAME = 'passmanager-vault-v1';
 const STORE = 'encrypted';
@@ -205,12 +205,11 @@ export async function readLocalSnapshot(id: string): Promise<EncryptedEnvelope |
   return (await transaction('readonly',store=>store.get(id))) ?? null;
 }
 
-export async function saveLocalSnapshot(envelope: EncryptedEnvelope, maxCount: number, intervalMs: number, now=Date.now()): Promise<boolean> {
+export async function saveLocalSnapshot(envelope: EncryptedEnvelope, _maxCount: number, intervalMs: number, now=Date.now()): Promise<boolean> {
   if (!envelope || envelope.v !== 1 || !envelope.ciphertext || !envelope.salt) throw new Error('Verschlüsselte Sicherung ungültig.');
   const existing = await listLocalSnapshots();
   if (!snapshotDue(existing[0]?.createdAt ?? null,now,intervalMs)) return false;
   const id = SNAPSHOT_PREFIX + now;
-  const {remove} = keepNewestSnapshots([...existing.map(x=>x.id),id],maxCount);
   const db = await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -227,7 +226,7 @@ export async function saveLocalSnapshot(envelope: EncryptedEnvelope, maxCount: n
           return;
         }
         store.put(envelope,id);
-        remove.forEach(key=>store.delete(key));
+        // Preserve historical recovery points until a verified retention policy exists.
       };
       tx.oncomplete=()=>resolve();
       tx.onerror=()=>reject(tx.error ?? new Error('Sicherung fehlgeschlagen.'));
@@ -254,6 +253,31 @@ export async function createLocalVault(envelope: EncryptedEnvelope): Promise<voi
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error??new Error('Existing recovery data: creation blocked'));
       tx.onerror=()=>reject(tx.error??new Error('Storage failure'));
+    });
+  } finally {db.close();}
+}
+
+/** Explicitly start an import vault while retaining every prior record. */
+export async function createSeparateImportVault(envelope:EncryptedEnvelope, expected:EncryptedEnvelope|null):Promise<void> {
+  const metadata=generationMetadata(await envelopeDigest(envelope));
+  const archiveId=crypto.randomUUID();
+  const db=await connect(true);
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite'), store=tx.objectStore(STORE);
+      const current=store.get(KEY), active=store.get(ACTIVE_META);
+      active.onsuccess=()=>{
+        if(JSON.stringify(current.result??null)!==JSON.stringify(expected)){tx.abort();return;}
+        if(current.result!==undefined)store.add(current.result,'recovery:'+archiveId);
+        if(active.result!==undefined)store.add(active.result,'vault-meta:archive:'+archiveId);
+        store.add(envelope,'generation:'+metadata.generationId);
+        store.add(metadata,'vault-meta:generation:'+metadata.generationId);
+        store.put(metadata,ACTIVE_META);
+        store.put(envelope,KEY);
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error??new Error('Tresor wurde zwischenzeitlich geändert.'));
+      tx.onerror=()=>reject(tx.error??new Error('Speicherfehler.'));
     });
   } finally {db.close();}
 }

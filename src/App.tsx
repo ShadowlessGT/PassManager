@@ -1,5 +1,5 @@
 import {StorageStatus} from './StorageStatus';
-import {readCloudState,writeCloudState,verifiedCloudState} from './backupStatus';
+import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
 import { inspectLocalVault } from './storage';
 import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -77,7 +77,7 @@ import { Clipboard } from '@capacitor/clipboard';
 import { decryptVault, deriveVaultKey, encryptVault, newSalt } from './crypto';
 import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
-import { createLocalVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
+import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
@@ -373,6 +373,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [hasVault, setHasVault] = useState(false);
   const [storageFailed,setStorageFailed]=useState(false);
+  const [separateImport,setSeparateImport]=useState(false);
   const [recoveryOpen,setRecoveryOpen]=useState(false);
   const [data, setData] = useState<VaultData | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
@@ -744,6 +745,24 @@ export default function App() {
   async function gateSubmit(event: FormEvent) {
     event.preventDefault();
     setGateError('');
+    if(separateImport){
+      const error=validateNewMasterPassword(master,confirm);
+      if(error){setGateError(error);return;}
+      if(!window.confirm('Einen neuen Import-Tresor aktivieren? Der bisherige verschlüsselte Stand bleibt als Wiederherstellungskopie erhalten.'))return;
+      setWorking(true);
+      try {
+        const previous=await readLocalVault();
+        const uid=cloudUid(); if(uid)setCloudConsent(uid,false);
+        const nextSalt=newSalt(), derived=await deriveVaultKey(master,nextSalt);
+        const opened=await encryptVault(newVault(),derived,nextSalt);
+        await createSeparateImportVault(opened,previous);
+        persistedEnvelope.current=opened; dataRef.current=newVault();
+        setKey(derived);setSalt(nextSalt);setData(dataRef.current);setHasVault(true);setStorageFailed(false);
+        setMaster('');setConfirm('');setSeparateImport(false);setShowImporter(true);
+      } catch {setGateError('Import-Tresor konnte nicht sicher angelegt werden.');}
+      finally{setWorking(false);}
+      return;
+    }
     if(storageFailed){setGateError('Speicherfehler. Bitte Notfallzugriff verwenden.');return;}
     if (!master) { setGateError('Master-Passwort eingeben.'); return; }
     if (!hasVault) {
@@ -1038,6 +1057,8 @@ export default function App() {
     finally{setSnapshotBusy(false);}
   }
   async function importEncryptedVault(incoming: VaultData,restorePrefs=false) {
+    const uid=cloudUid();
+    if(uid) setCloudConsent(uid,false);
     let imported = 0;
     await mutateVault(current => {
       const { fresh } = skipDuplicates(current.entries, incoming.entries);
@@ -1292,18 +1313,20 @@ export default function App() {
           : l('createIntro')}</p>
         <div className="lock-pill"><LockKeyhole size={15}/> {l('encryptedNotice')}</div>
         <button type="button" className="secondary-btn" onClick={()=>setRecoveryOpen(v=>!v)}>Notfallzugriff / Sicherungen</button>
+        {hasVault&&!recoveryOpen&&<button type="button" className="secondary-btn" onClick={()=>{setSeparateImport(v=>!v);setMaster('');setConfirm('');setGateError('');}}>{separateImport?'Import-Vorbereitung abbrechen':'Separaten PasswordSafe-Import vorbereiten'}</button>}
         {recoveryOpen&&<RecoveryPanel onClose={()=>setRecoveryOpen(false)}/>}
         {!recoveryOpen&&<form className="gate-form" onSubmit={gateSubmit}>
-          <label>{hasVault ? l('existingPassword') : l('newPassword')}
+          {separateImport&&<p>Ein neuer Import-Tresor wird aktiv. Vorhandene verschlüsselte Stände bleiben erhalten.</p>}
+          <label>{hasVault&&!separateImport ? l('existingPassword') : l('newPassword')}
             <span className="master-password-control">
-              <input type={showMaster ? 'text' : 'password'} autoComplete={hasVault ? 'current-password' : 'new-password'}
+              <input type={showMaster ? 'text' : 'password'} autoComplete={hasVault&&!separateImport ? 'current-password' : 'new-password'}
                 value={master} onChange={e => setMaster(e.target.value)}
                 placeholder={hasVault ? l('passwordPlaceholder') : l('minimumSix')} />
               <button type="button" className="master-visibility" onClick={() => setShowMaster(value => !value)}
                 aria-label={showMaster ? 'Passwort verbergen' : 'Passwort anzeigen'}>{showMaster ? <EyeOff size={19}/> : <Eye size={19}/>}</button>
             </span>
           </label>
-          {!hasVault && <>
+          {(!hasVault||separateImport) && <>
             <p className="master-advice"><ShieldCheck size={18}/> <span><strong>Empfohlen: 12 Zeichen oder mehr.</strong> Mindestens 6 Zeichen sind erlaubt. Ein kurzes Passwort ist leichter zu erraten.</span></p>
             {master && masterPasswordStrength(master) === 'below-recommendation' && <p className="master-warning" role="status">Das Passwort ist zulässig, aber weniger sicher. Für den Schutz aller Zugänge lieber ein längeres wählen.</p>}
             <label>Passwort zur Kontrolle wiederholen
@@ -1315,7 +1338,7 @@ export default function App() {
           {hasVault && preferences.selfDestructEnabled && preferences.showRemainingAttempts && <p className="master-warning" role="status">
             Noch {Math.max(0, preferences.selfDestructMaxAttempts - failedCount)} Versuche bis zur Löschung des lokalen Tresors.
           </p>}
-          <button className="primary-btn full" type="submit" disabled={working||storageFailed}>{working ? 'Bitte prüfen...' : hasVault ? t('auth.unlock') : t('auth.create')} <ArrowLeft className="arrow-right" size={18}/></button>
+          <button className="primary-btn full" type="submit" disabled={working||(storageFailed&&!separateImport)}>{working ? 'Bitte prüfen...' : separateImport ? 'Import-Tresor anlegen' : hasVault ? t('auth.unlock') : t('auth.create')} <ArrowLeft className="arrow-right" size={18}/></button>
         </form>}
         {storageFailed&&<p role="alert">Lokaler Speicher nicht lesbar. Keine Neuerstellung möglich.</p>}
         {hasVault && deviceSupported && deviceEnabled && <button className="biometric-btn" disabled={working} onClick={() => void deviceUnlock()}><Fingerprint size={21}/> {l('biometricOpen')}</button>}
@@ -1483,7 +1506,7 @@ export default function App() {
                   {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
                   <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
                     disabled={!readCloudState(cloudAccountUid).revision}
-                    onChange={e=>{try{writeCloudState(cloudAccountUid,{...readCloudState(cloudAccountUid),enabled:e.target.checked,fullConsent:e.target.checked});setBackupStatusVersion(v=>v+1);}
+                    onChange={e=>{try{setCloudConsent(cloudAccountUid,e.target.checked);setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
                     Automatische Cloud-Sicherung einschließlich Bilder und Anhänge aktivieren</label>
                   <p>Bitte zuerst eine Cloud-Sicherung manuell erstellen und pruefen.</p>
@@ -1777,6 +1800,8 @@ export default function App() {
       </VaultModal>}
 
       {showImporter && <ImportPanel existing={entries} onClose={() => setShowImporter(false)} onImport={async (incoming, sourceColors = []) => {
+        const uid=cloudUid();
+        if(uid) setCloudConsent(uid,false);
         await mutateVault(current => {
           const existingNames = new Set(categoriesForVault(current).map(category => category.name.toLocaleLowerCase('de')));
           let merged: VaultData = { ...current, entries: [...incoming, ...current.entries] };

@@ -121,6 +121,13 @@ public class VaultForensicActivity extends Activity {
             VaultForensicReader reader=new VaultForensicReader(this::add);
             File app=new File(getApplicationInfo().dataDir);
             walk(new File(app,"app_webview"),reader,0);
+            File preservation=new File(app,"no_backup/p016-webview-preservation");
+            File[] preserved=preservation.listFiles();
+            if(preserved!=null) for(File snapshot:preserved) {
+                if(closed)break;
+                if(snapshot.isDirectory() && new File(snapshot,"complete").length()==1)
+                    walk(new File(snapshot,"app_webview"),new VaultForensicReader((obj,origin)->add(obj,"Gesicherter WebView "+origin)),0);
+            }
             File replicas=new File(app,"no_backup/vault-replica");
             File[] files=replicas.listFiles();
             if(files!=null) for(File f:files) {
