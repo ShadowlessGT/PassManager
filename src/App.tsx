@@ -411,6 +411,10 @@ export default function App() {
   const [cloudBusy, setCloudBusy] = useState(false);
   const [backupStatusVersion,setBackupStatusVersion]=useState(0);
   const cloudWorkerBusy=useRef(false);
+  const cloudRetryAfter=useRef(0);
+  const cloudRetryFailures=useRef(0);
+  const cloudBlockedRevision=useRef<string|null>(null);
+  const [cloudPending,setCloudPending]=useState(false);
   const [cloudError, setCloudError] = useState('');
   const [cloudErrorSection,setCloudErrorSection] = useState<'account'|'backup'|'delete'>('account');
   const restoreOwner=useRef<string|null>(null);
@@ -693,13 +697,22 @@ export default function App() {
 
   useEffect(()=>{
     let stopped=false;
+    setCloudPending(false);
+    cloudRetryAfter.current=0; cloudRetryFailures.current=0; cloudBlockedRevision.current=null;
     const flush=async()=>{
       const uid=cloudUid();
-      if(stopped || !uid || cloudWorkerBusy.current || !readCloudState(uid).enabled) return;
+      if(stopped || !uid || cloudWorkerBusy.current || Date.now()<cloudRetryAfter.current || !readCloudState(uid).enabled) return;
       cloudWorkerBusy.current=true;
+      let revision:string|null=null;
       try {
         const pending=await readPendingCloud(uid);
+        if(!stopped)setCloudPending(!!pending);
         if(!pending || cloudUid()!==uid || !readCloudState(uid).enabled) return;
+        revision=vaultRevision(pending.envelope);
+        if(revision && cloudBlockedRevision.current===revision) return;
+        if(cloudBlockedRevision.current!==revision) cloudBlockedRevision.current=null;
+        if(!pending.sourceNonce || (await readLocalVault())?.nonce!==pending.sourceNonce)
+          throw new Error('CLOUD_CONFLICT');
         let remote=await cloudDownload(uid);
         if(vaultRevision(remote)!==vaultRevision(pending.envelope)) {
           if(vaultRevision(remote)!==pending.expectedRevision) throw new Error('CLOUD_CONFLICT');
@@ -711,15 +724,19 @@ export default function App() {
         if(cloudUid()!==uid) return;
         writeCloudState(uid,verifiedCloudState(remote,pending.count,readCloudState(uid).enabled));
         await acknowledgePendingCloud(pending,vaultRevision(remote)!);
-        if(!stopped)setBackupStatusVersion(v=>v+1);
-      } catch {
+        cloudRetryFailures.current=0; cloudRetryAfter.current=0; cloudBlockedRevision.current=null;
+        if(!stopped){setCloudPending(false);setBackupStatusVersion(v=>v+1);}
+      } catch (error) {
+        if(revision && error instanceof Error && ['CLOUD_CONFLICT','CLOUD_TOO_LARGE'].includes(error.message)) cloudBlockedRevision.current=revision;
+        cloudRetryFailures.current=Math.min(cloudRetryFailures.current+1,6);
+        cloudRetryAfter.current=Date.now()+Math.min(1800000,30000*2**(cloudRetryFailures.current-1));
         try {writeCloudState(uid,{...readCloudState(uid),error:true});} catch { /* Keep outbox. */ }
         if(!stopped)setBackupStatusVersion(v=>v+1);
       } finally {cloudWorkerBusy.current=false;}
     };
     void flush();
     const timer=window.setInterval(()=>void flush(),30000);
-    const online=()=>void flush();
+    const online=()=>{cloudRetryAfter.current=0;void flush();};
     window.addEventListener('online',online);
     return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',online);};
   },[cloudAccountUid]);
@@ -803,14 +820,14 @@ export default function App() {
       const encrypted = await encryptVault(next, activeKey, activeSalt);
       if(!persistedEnvelope.current) throw new Error('Tresorstatus fehlt. Bitte erneut öffnen.');
       const checked=await decryptVault(encrypted,activeKey);
-      if(JSON.stringify(checked)!==JSON.stringify(next)) throw new Error('Tresorpr�fung fehlgeschlagen.');
+      if(JSON.stringify(checked)!==JSON.stringify(next)) throw new Error('Tresorprüfung fehlgeschlagen.');
       // Persist and verify the independent Android copy before acknowledging the edit.
       await saveReplica(encrypted);
       const uid=cloudUid();
       const cloudState=uid ? readCloudState(uid) : null;
       const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && cloudState.revision && next.entries.length
         ? {uid,envelope:await encryptVault(backupData(next,preferences,true),activeKey,activeSalt),
-          expectedRevision:cloudState.revision,count:next.entries.length} : undefined;
+          expectedRevision:cloudState.revision,count:next.entries.length,sourceNonce:encrypted.nonce} : undefined;
       await writeLocalVault(encrypted,persistedEnvelope.current,pending);
       persistedEnvelope.current=encrypted;
       if (preferences.autoSnapshotEnabled) {
@@ -1089,7 +1106,7 @@ export default function App() {
     setDeviceEnabled(false);
     resetFailedUnlocks();
     setFailedCount(0);
-    setNotice('Master-Passwort ge�ndert. �ltere Sicherungen ben�tigen gegebenenfalls das fr�here Passwort.');
+    setNotice('Master-Passwort geändert. Ältere Sicherungen benötigen gegebenenfalls das frühere Passwort.');
   }
 
   async function toggleDevice() {
@@ -1162,7 +1179,7 @@ export default function App() {
             setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;
           }
         }catch{/* Different master password or earlier backup; never silently overwrite. */}
-        if(!window.confirm('Vorhandene Cloud-Sicherung durch diesen Tresor ohne Bilder ersetzen? Ältere Cloud-Bilder und Änderungen anderer Geräte werden dabei nicht übernommen. Bitte wichtige Bilder zuvor als vollständige .parola-Datei sichern.'))return;
+        if(!window.confirm('Vorhandene Cloud-Sicherung durch diesen vollständigen Tresor einschließlich Bildern ersetzen? Änderungen anderer Geräte werden nicht zusammengeführt. Die vorherige Cloud-Generation bleibt erhalten.'))return;
       }
       if(!dataRef.current||cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
       await cloudUpload(stored,vaultRevision(previous),uid);
@@ -1462,12 +1479,13 @@ export default function App() {
                   <p>Letzte verifizierte Cloud-Sicherung: {readCloudState(cloudAccountUid).savedAt
                     ? new Date(readCloudState(cloudAccountUid).savedAt).toLocaleString() : 'Keine auf diesem Geraet bestaetigt'}</p>
                   <p>Gesicherte Eintraege: {readCloudState(cloudAccountUid).count}</p>
+                  {cloudPending&&<p role="status">Eine verschlüsselte Cloud-Sicherung wartet auf Bestätigung.</p>}
                   {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
                   <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
                     disabled={!readCloudState(cloudAccountUid).revision}
                     onChange={e=>{try{writeCloudState(cloudAccountUid,{...readCloudState(cloudAccountUid),enabled:e.target.checked,fullConsent:e.target.checked});setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
-                    Automatische Cloud-Sicherung einschlie�lich Bilder und Anh�nge aktivieren</label>
+                    Automatische Cloud-Sicherung einschließlich Bilder und Anhänge aktivieren</label>
                   <p>Bitte zuerst eine Cloud-Sicherung manuell erstellen und pruefen.</p>
                 </div>
               </div>}
@@ -1476,8 +1494,8 @@ export default function App() {
                   <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
                 </select></label>
                 {backupTarget==='cloud'?<>
-                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Verschlüsselt, ohne Bilder</strong><p>Passwörter, WLAN-Zugänge, Notizen, Kategorien, Historie und übertragbare App-Einstellungen werden verschlüsselt gespeichert. Bilder und Anhänge bleiben auf deinem Gerät. Sichere diese zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
-                  <p className="settings-note">Manuelle Sicherung. Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Keine automatische Synchronisierung.</p>
+                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. Große Tresore können das Cloud-Limit überschreiten. Sichere dann zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
+                  <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
                   <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>
                   {!cloudAccountUid&&<p className="settings-note">Für die Parola-Cloud zuerst oben anmelden.</p>}
                 </>:<>

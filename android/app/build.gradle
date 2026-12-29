@@ -7,8 +7,8 @@ android {
         applicationId "com.shadowlessstudios.passwordmanager"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 37
-        versionName "0.7.20"
+        versionCode 39
+        versionName "0.7.21"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -28,10 +28,27 @@ android {
             matchingFallbacks = ['release']
             signingConfig = null
         }
+        // Only created explicitly for an isolated emulator test.
+        if (project.hasProperty('syntheticRecoveryFixture')) {
+            syntheticEmergency {
+                initWith emergency
+                matchingFallbacks = ['emergency', 'release']
+                signingConfig = signingConfigs.debug
+                debuggable true
+                minifyEnabled false
+                shrinkResources false
+            }
+        }
     }
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("syntheticEmergency")) { variant ->
+        variant.outputs.each { output ->
+            output.versionCode.set(38)
+            output.versionName.set("synthetic-emergency-test")
+        }
+    }
     onVariants(selector().withBuildType("emergency")) { variant ->
         variant.outputs.each { output ->
             output.versionCode.set(38)

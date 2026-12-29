@@ -69,7 +69,13 @@ public class VaultForensicActivity extends Activity {
         export.setOnClickListener(v->{
             Found item=(Found)sources.getSelectedItem();
             if(item==null || item.envelope==null || authenticated!=item)return;
-            exportBytes=item.envelope;
+            try {
+                org.json.JSONObject wrapper=new org.json.JSONObject();
+                wrapper.put("format","parola-encrypted-v1");
+                wrapper.put("exportedAt",new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX",Locale.US).format(new Date()));
+                wrapper.put("vault",new org.json.JSONObject(new String(item.envelope,StandardCharsets.UTF_8)));
+                exportBytes=wrapper.toString().getBytes(StandardCharsets.UTF_8);
+            } catch(Exception e) { return; }
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/x-parola")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Parola-Recovery-"+UUID.randomUUID()+".parola");
             startActivityForResult(intent,41);

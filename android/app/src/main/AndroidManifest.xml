@@ -33,12 +33,7 @@
             android:taskAffinity="com.shadowlessstudios.passwordmanager.recovery"
             android:excludeFromRecents="true"
             android:label="Parola Notfallzugriff"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
 
         <!-- Explicit user-selected Android Autofill provider. This service only
              requests save consent; it never returns credentials to another app. -->

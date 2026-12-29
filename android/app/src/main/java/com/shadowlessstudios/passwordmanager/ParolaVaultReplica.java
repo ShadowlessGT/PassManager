@@ -20,6 +20,14 @@ public class ParolaVaultReplica extends Plugin {
         if (id == null || !id.matches("[0-9]{13}-[a-f0-9-]{36}")) throw new IOException("Invalid identifier");
         return new File(directory(), id + ".json");
     }
+    @PluginMethod public void openForensic(PluginCall call) {
+        try {
+            android.content.Intent intent=new android.content.Intent(getContext(),VaultForensicActivity.class);
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch(Exception e) { call.reject("Notfallzugriff konnte nicht geöffnet werden."); }
+    }
     @PluginMethod public void save(PluginCall call) {
         synchronized (ParolaVaultReplica.class) {
             AtomicFile atomic = null;

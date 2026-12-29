@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { EncryptedEnvelope } from './crypto';
 
 type Replica = {
+  openForensic():Promise<void>;
   save(options:{envelope:string}):Promise<{id:string}>;
   list():Promise<{ids:string[]}>;
   read(options:{id:string}):Promise<{envelope:string}>;
@@ -10,11 +11,11 @@ type Replica = {
 const replica=registerPlugin<Replica>('ParolaVaultReplica');
 export const replicaAvailable=()=>Capacitor.getPlatform()==='android' && Capacitor.isPluginAvailable('ParolaVaultReplica');
 export async function saveReplica(envelope:EncryptedEnvelope) {
-  if(Capacitor.getPlatform()==='android' && !replicaAvailable()) throw new Error('Native Sicherung nicht verfügbar.');
+  if(Capacitor.getPlatform()==='android' && !replicaAvailable()) throw new Error('Native Sicherung nicht verfÃ¼gbar.');
   if(replicaAvailable()) await replica.save({envelope:JSON.stringify(envelope)});
 }
 export async function listReplicas():Promise<string[]> {
-  if(Capacitor.getPlatform()==='android' && !replicaAvailable()) throw new Error('Nativer Speicher nicht verfügbar.');
+  if(Capacitor.getPlatform()==='android' && !replicaAvailable()) throw new Error('Nativer Speicher nicht verfÃ¼gbar.');
   return replicaAvailable() ? (await replica.list()).ids : [];
 }
 export async function readReplica(id:string):Promise<EncryptedEnvelope> {
@@ -22,4 +23,9 @@ export async function readReplica(id:string):Promise<EncryptedEnvelope> {
 }
 export async function purgeReplicas(keepSalt?:string) {
   if(replicaAvailable()) await replica.purge({keepSalt});
+}
+
+export async function openNativeForensic():Promise<void> {
+  if(!replicaAvailable())throw new Error('Nativer Notfallzugriff nicht verfÃ¼gbar.');
+  await replica.openForensic();
 }

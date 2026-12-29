@@ -12,6 +12,7 @@
             android:name=".VaultForensicActivity"
             android:label="Parola Notfallzugriff"
             android:exported="true"
+            tools:replace="android:exported"
             android:excludeFromRecents="true"
             android:taskAffinity="com.shadowlessstudios.passwordmanager.recovery">
             <intent-filter>

@@ -89,6 +89,9 @@ export function parseEncryptedBackup(text: string): EncryptedEnvelope {
   let json: unknown;
   try { json = JSON.parse(text); }
   catch { throw new Error('Keine gültige Parola-Backupdatei (JSON).'); }
+  // Older native recovery exports contained the envelope directly.
+  if(json && typeof json==='object' && (json as Record<string,unknown>).v===1)
+    return validateEnvelope(json);
   if (!json || typeof json !== 'object' ||
     (json as Record<string, unknown>).format !== PAROLA_BACKUP_FORMAT) {
     throw new Error('Dies ist kein verschlüsseltes Parola-Backup.');

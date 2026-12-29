@@ -54,7 +54,7 @@ export default function SecurityOptions({ preferences, onChange, onChangeMaster,
     </div>
 
     <div className="info-panel"><ShieldCheck size={20}/>
-      <p>Automatisches Löschen nach fehlgeschlagener Entsperrung ist deaktiviert. Der Tresor bleibt erhalten.</p>
+      <p>Automatisches LÃ¶schen nach fehlgeschlagener Entsperrung ist deaktiviert. Der Tresor bleibt erhalten.</p>
     </div>
 
     <div className="settings-row">

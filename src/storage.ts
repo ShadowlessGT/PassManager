@@ -67,7 +67,7 @@ function generationMetadata(sha256:string,previous?:GenerationMetadata):Generati
     createdAt:Date.now(),format:'parola-encrypted-v1',sha256};
 }
 
-export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string; count:number };
+export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string; count:number; sourceNonce?:string };
 export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
   const digest=await envelopeDigest(envelope);
@@ -325,6 +325,6 @@ export async function listStoredGenerations():Promise<string[]> {
     .filter((key):key is string=>typeof key==='string' && /^generation:[a-f0-9-]{36}$/.test(key));
 }
 export async function readStoredGeneration(key:string):Promise<EncryptedEnvelope|null> {
-  if(!/^generation:[a-f0-9-]{36}$/.test(key))throw new Error('Ungültige Generation.');
+  if(!/^generation:[a-f0-9-]{36}$/.test(key))throw new Error('UngÃ¼ltige Generation.');
   return (await transaction('readonly',store=>store.get(key)))??null;
 }
