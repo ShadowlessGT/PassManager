@@ -471,3 +471,6 @@ android/gradle-local.err
 /tools/play-release/*signing.local.env
 
 /tools/play-release/__pycache__/
+
+# Local emergency signing credentials
+/signing.local.env
