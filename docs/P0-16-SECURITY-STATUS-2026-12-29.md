@@ -2,6 +2,8 @@
 
 Fortsetzung ab `18ba7ec` auf `main`. P0.16 ist **offen**. Es wurden keine internen oder öffentlichen Releases, produktiven Firebase-Änderungen oder Änderungen am Samsung durchgeführt. Version 39 bleibt unverändert verfügbar.
 
+Geprüfter Quellstand dieser Fortsetzung `c554b91`.
+
 Alle praktischen Nachweise verwenden synthetische Daten. Ein erfolgreicher Test belegt keine Wiederherstellung persönlicher Passwortdaten. Die Produktionsreife ist nicht bestätigt.
 
 ## Sicherheitsmatrix
