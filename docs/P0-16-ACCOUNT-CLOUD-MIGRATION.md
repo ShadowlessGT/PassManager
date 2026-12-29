@@ -1,8 +1,10 @@
 # P0.16 – Kontobezogene Cloud-Migration
 
+Die aktuelle Freigabeentscheidung steht in der [Staging-Qualifizierung](P0-16-V40-STAGING-QUALIFICATION.md).
+
 ## Status und Freigabe
 
-**Bedingtes GO für einen späteren, ausdrücklich genehmigten Test mit genau einem Konto. NO-GO für globale Aktivierung und Produktion.** Es wurde kein Konto freigegeben, kein Firebase-Deployment ausgeführt und kein Play-Release veröffentlicht. Die UID des Testkontos muss der berechtigte Betreiber vor der Freigabe verifizieren.
+**Aktuell NO-GO für die interne Veröffentlichung bis zur echten Staging-Prüfung.** Es wurde kein Konto freigegeben, kein Firebase-Deployment ausgeführt und kein Play-Release veröffentlicht. Die UID des Testkontos muss der berechtigte Betreiber vor der Freigabe verifizieren.
 
 Lokaler signierter Kandidat `Parola-v0.7.22-vc40-SIGNED.aab`, VersionCode 40. SHA-256 `af77c2b47957155bf9ab57469a63f1a664b93ceea88a09b171e33ddfc3c4b568`. Die JAR-Signatur wurde geprüft und entspricht dem bisherigen Parola-Upload-Zertifikat. Die Signatur der von Google Play ausgelieferten APK wird durch Google Play App Signing bestimmt. Es wurde keine Installation geprüft oder durchgeführt.
 
