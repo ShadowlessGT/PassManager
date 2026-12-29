@@ -121,28 +121,6 @@ export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelop
   await writeLocalVault(envelope,expected,pending);
 }
 
-/** Local-only emergency deletion. Cloud backups are never touched. This cannot
- * securely erase physical flash blocks or remote/device backups.
- */
-export async function clearLocalVault(): Promise<void> {
-  const db = await connect();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      store.delete(KEY);
-      store.delete(PRE_RESTORE_KEY);
-      const old = store.getAllKeys();
-      old.onsuccess = () => old.result.forEach(key => {
-        if (typeof key === 'string' && (key.startsWith(SNAPSHOT_PREFIX) || key.startsWith('recovery:'))) store.delete(key);
-      });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Lokaler Tresor konnte nicht gelöscht werden.'));
-      tx.onabort = () => reject(tx.error ?? new Error('Löschvorgang abgebrochen.'));
-    });
-  } finally { db.close(); }
-}
-
 
 const PRE_RESTORE_KEY = 'previous-before-cloud-restore';
 

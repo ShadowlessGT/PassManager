@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { failedUnlocks, registerFailedUnlock, resetFailedUnlocks, shouldSelfDestruct } from './securityAttempts';
+import { failedUnlocks, registerFailedUnlock, resetFailedUnlocks } from './securityAttempts';
 import { DEFAULT_PREFERENCES, normalizePreferences, CLIPBOARD_OPTIONS } from './preferences';
 
 describe('Parola security settings', () => {
@@ -39,19 +39,17 @@ describe('Parola security settings', () => {
     expect(CLIPBOARD_OPTIONS).toHaveLength(5);
   });
 
-  it('counts local attempts and triggers only when explicitly enabled and threshold reached', () => {
+  it('counts local attempts without enabling destructive mode', () => {
     expect(failedUnlocks()).toBe(0);
     for (let i=0;i<4;i++) registerFailedUnlock();
-    expect(shouldSelfDestruct(false, 5, failedUnlocks())).toBe(false);
-    expect(shouldSelfDestruct(true, 5, failedUnlocks())).toBe(false);
     registerFailedUnlock();
-    expect(shouldSelfDestruct(true, 5, failedUnlocks())).toBe(true);
+    expect(failedUnlocks()).toBe(5);
+    expect(normalizePreferences({selfDestructEnabled:true}).selfDestructEnabled).toBe(false);
     resetFailedUnlocks();
     expect(failedUnlocks()).toBe(0);
   });
 
-  it('never deletes on an invalid/malformed threshold', () => {
-    expect(shouldSelfDestruct(true, 0, 1000)).toBe(false);
-    expect(shouldSelfDestruct(true, -1, 1000)).toBe(false);
+  it('does not enable destructive mode for malformed thresholds', () => {
+    expect(normalizePreferences({selfDestructEnabled:true,selfDestructMaxAttempts:-1}).selfDestructEnabled).toBe(false);
   });
 });

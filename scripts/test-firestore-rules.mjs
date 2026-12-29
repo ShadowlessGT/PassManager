@@ -12,13 +12,17 @@ try {
 const {createServer}=await import('vite');
 const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:'custom',logLevel:'silent'});
 try {
-  const {uploadEncryptedGeneration}=await vite.ssrLoadModule('/src/cloudGenerations.ts');
+  const {uploadEncryptedGeneration,pruneEncryptedGenerations}=await vite.ssrLoadModule('/src/cloudGenerations.ts');
   const backupDb=env.authenticatedContext('backup-owner').firestore();
   const first=envelope(),second={...envelope(),nonce:'D'.repeat(16)};
   const rev=e=>e.nonce+':'+e.updatedAt;
   await uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',first,null);
   await uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',first,null);
   await uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',second,rev(first));
+  await assertFails(setDoc(doc(backupDb,'vaults','backup-owner'),{envelope:first,updatedAt:serverTimestamp()}));
+  const rootVersion=(await getDoc(doc(backupDb,'vaults','backup-owner'))).data();
+  await assertFails(setDoc(doc(backupDb,'vaults','backup-owner'),{...rootVersion,envelope:first,
+    revision:rootVersion.revision+1,previousRevision:rev(first),updatedAt:serverTimestamp()}));
   await import('node:assert/strict').then(({default:a})=>a.rejects(
     uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',envelope(),rev(first)),/CLOUD_CONFLICT/));
   await import('node:assert/strict').then(({default:a})=>a.rejects(
@@ -57,7 +61,14 @@ try {
   const {deriveVaultKey,newSalt,encryptVault,decryptVault}=await vite.ssrLoadModule('/src/crypto.ts');
   const {newVault,blankEntry}=await vite.ssrLoadModule('/src/types.ts');
   const salt=newSalt(), key=await deriveVaultKey('synthetic cloud test password',salt);
-  const data={...newVault(),entries:[{...blankEntry(),title:'Synthetic large vault',description:'X'.repeat(1_000_000)}]};
+  // Valid synthetic 24-bit BMP, large enough to exercise multiple Firestore parts.
+  const width=800,height=800,pixels=width*height*3,bitmap=Buffer.alloc(54+pixels);
+  bitmap.write('BM');bitmap.writeUInt32LE(bitmap.length,2);bitmap.writeUInt32LE(54,10);
+  bitmap.writeUInt32LE(40,14);bitmap.writeInt32LE(width,18);bitmap.writeInt32LE(height,22);
+  bitmap.writeUInt16LE(1,26);bitmap.writeUInt16LE(24,28);bitmap.writeUInt32LE(pixels,34);
+  for(let i=54;i<bitmap.length;i++)bitmap[i]=(i*31)%256;
+  const data={...newVault(),entries:[{...blankEntry(),title:'Synthetic large vault',
+    description:'X'.repeat(1_000_000),images:['data:image/bmp;base64,'+bitmap.toString('base64')]}]};
   const encrypted=await encryptVault(data,key,salt);
   const encryptedDb=env.authenticatedContext('encrypted-owner').firestore();
   await uploadChunked(encryptedDb,'encrypted-owner',()=> 'encrypted-owner',encrypted,null,'device-c');
@@ -66,6 +77,42 @@ try {
   let checks=0;
   await assert.rejects(uploadChunked(interruptedDb,'interrupted-owner',()=>++checks<4?'interrupted-owner':null,big,null,'device-d'),/ACCOUNT_CHANGED/);
   assert.equal((await getDoc(doc(interruptedDb,'vaults','interrupted-owner','chunkHeads','current'))).exists(),false);
+  const retentionDb=env.authenticatedContext('retention-owner').firestore();
+  let previous=null;
+  for(let i=0;i<25;i++) {
+    const e=await encryptVault({...data,entries:[{...blankEntry(),title:'Synthetic generation '+i}]},key,salt);
+    await uploadEncryptedGeneration(retentionDb,'retention-owner',()=> 'retention-owner',e,previous);
+    previous=rev(e);
+  }
+  const removed=await pruneEncryptedGenerations(retentionDb,'retention-owner',()=> 'retention-owner',key,salt);
+  assert.ok(removed>0);
+  const remaining=await getDocs(collection(retentionDb,'vaults','retention-owner','generations'));
+  assert.ok(remaining.size>=20);
+  const historical=remaining.docs.find(d=>d.data().envelope.nonce+':'+d.data().envelope.updatedAt!==previous);
+  assert.ok(historical);
+  const restored=await decryptVault(historical.data().envelope,key);
+  assert.equal(restored.entries.length,1);
+  await assert.rejects(pruneEncryptedGenerations(retentionDb,'retention-owner',()=> 'other',key,salt),/ACCOUNT_CHANGED/);
+  const {syncPendingCloud}=await vite.ssrLoadModule('/src/cloudSync.ts');
+  const syncDb=env.authenticatedContext('sync-owner').firestore();
+  const {getDocFromServer}=await import('firebase/firestore');
+  const download=async()=>{const s=await getDocFromServer(doc(syncDb,'vaults','sync-owner'));return s.exists()?s.data().envelope:null;};
+  const versions=[];
+  let acknowledged=0,online=false,account='sync-owner';
+  for(let i=0;i<3;i++) {
+    const local=await encryptVault({...data,entries:[{...blankEntry(),title:'Automatic '+i}]},key,salt);
+    const payload=await encryptVault(await decryptVault(local,key),key,salt);
+    const pending={uid:'sync-owner',envelope:payload,sourceNonce:local.nonce,count:1,expectedRevision:i?rev(versions[i-1]):null};
+    const ports={allowed:()=>account==='sync-owner',local:async()=>local,download,
+      upload:async(e,r)=>{if(!online)throw Error('offline');await uploadEncryptedGeneration(syncDb,'sync-owner',()=>account,e,r);},
+      verified:()=>{},acknowledge:async()=>{acknowledged++;}};
+    if(i===0){await assert.rejects(syncPendingCloud(pending,ports),/offline/);assert.equal(acknowledged,0);online=true;}
+    await syncPendingCloud(pending,ports);versions.push(payload);
+  }
+  assert.equal(acknowledged,3);
+  const history=await getDocs(collection(syncDb,'vaults','sync-owner','generations'));
+  const old=history.docs.find(d=>d.data().envelope.nonce===versions[0].nonce);
+  assert.ok(old);assert.equal((await decryptVault(old.data().envelope,key)).entries[0].title,'Automatic 0');
 } finally {await vite.close();}
 
 await assertFails(getDoc(doc(anon,'vaults','owner')));

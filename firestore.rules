@@ -3,6 +3,20 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function owner(uid) { return request.auth != null && request.auth.uid == uid; }
     function chunkActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/chunkHeads/current); }
+    function validRootVersion(uid) {
+      let n=request.resource.data;
+      let versionKeys=['vaultId','revision','previousRevision','deviceId'];
+      let existsBefore=exists(/databases/$(database)/documents/vaults/$(uid));
+      return (!existsBefore && !n.keys().hasAny(versionKeys))
+        || (n.keys().hasAll(versionKeys)
+          && n.vaultId is string && n.vaultId.size()>0 && n.vaultId.size()<=64
+          && n.deviceId is string && n.deviceId.size()>0 && n.deviceId.size()<=64
+          && n.revision is int
+          && ((!existsBefore && n.revision==1 && n.previousRevision==null)
+            || (existsBefore && n.revision==resource.data.get('revision',0)+1
+              && n.previousRevision==resource.data.envelope.nonce+':'+string(resource.data.envelope.updatedAt)
+              && (resource.data.get('vaultId',null)==null || n.vaultId==resource.data.vaultId))));
+    }
     function validChunkHead(uid) {
       let h = request.resource.data;
       let m = get(/databases/$(database)/documents/vaults/$(uid)/chunkGenerations/$(h.generationId)).data;
@@ -18,7 +32,8 @@ service cloud.firestore {
       allow delete: if owner(uid) && !chunkActive(uid);
       allow create, update: if !chunkActive(uid) && request.auth != null
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['envelope','updatedAt'])
+        && request.resource.data.keys().hasOnly(['envelope','updatedAt','vaultId','revision','previousRevision','deviceId'])
+        && validRootVersion(uid)
         && request.resource.data.envelope is map
         && request.resource.data.envelope.keys().hasOnly(['v','iterations','salt','nonce','ciphertext','updatedAt'])
         && request.resource.data.envelope.keys().hasAll(['v','iterations','salt','nonce','ciphertext','updatedAt'])

@@ -21,6 +21,3 @@ export function resetFailedUnlocks(): void {
   try { localStorage.removeItem(ATTEMPT_KEY); } catch { /* ignore */ }
 }
 
-export function shouldSelfDestruct(enabled: boolean, maximum: number, failed: number): boolean {
-  return enabled && [5, 10, 15, 20].includes(maximum) && failed >= maximum;
-}

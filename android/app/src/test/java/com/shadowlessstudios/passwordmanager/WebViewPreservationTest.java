@@ -10,6 +10,23 @@ import static org.junit.Assert.*;
 
 public class WebViewPreservationTest {
     @Rule public TemporaryFolder temp=new TemporaryFolder();
+    @Test public void eachApkInstallationPreservesItsOwnPreStartState() throws Exception {
+        File app=temp.newFolder("version-app").getCanonicalFile(),backup=temp.newFolder("version-backup").getCanonicalFile();
+        File web=new File(app,"app_webview");assertTrue(web.mkdir());
+        File data=new File(web,"synthetic.log");Files.write(data.toPath(),new byte[]{1});
+        WebViewPreservation.preserve(app,backup,"39:1",f->{});
+        Files.write(data.toPath(),new byte[]{2});
+        WebViewPreservation.preserve(app,backup,"40:2",f->{});
+        WebViewPreservation.preserve(app,backup,"40:2",f->{});
+        File[] snapshots=new File(backup,"p016-webview-preservation").listFiles();
+        assertNotNull(snapshots);assertEquals(2,snapshots.length);
+        boolean first=false,second=false;
+        for(File snapshot:snapshots) {
+            byte[] bytes=Files.readAllBytes(new File(snapshot,"app_webview/synthetic.log").toPath());
+            first|=bytes[0]==1;second|=bytes[0]==2;
+        }
+        assertTrue(first && second);
+    }
     @Test public void interruptedCopyNeverMarksCompleteAndCanRetry() throws Exception {
         File app=temp.newFolder("interrupted-app").getCanonicalFile(), backup=temp.newFolder("interrupted-backup").getCanonicalFile();
         File web=new File(app,"app_webview/Default");assertTrue(web.mkdirs());

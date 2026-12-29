@@ -30,7 +30,11 @@ public class RecoveryGateActivity extends Activity {
         File app=new File(getApplicationInfo().dataDir),backup=getNoBackupFilesDir();
         new Thread(()->{
             boolean ok;
-            try{WebViewPreservation.preserve(app,backup);ok=true;}catch(Exception e){ok=false;}
+            try{
+                android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
+                long code=android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+                WebViewPreservation.preserve(app,backup,code+":"+info.lastUpdateTime,file -> {});ok=true;
+            }catch(Exception e){ok=false;}
             final boolean success=ok;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;

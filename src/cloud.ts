@@ -5,7 +5,7 @@ import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { getFirestore, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
-import {uploadEncryptedGeneration} from './cloudGenerations';
+import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
 import {chunkedCloudEnabled, uploadChunked, downloadChunked, listChunked} from './chunkedCloud';
 
 const firebaseConfig = {
@@ -87,7 +87,18 @@ export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:st
     if(import.meta.env.VITE_DELETE_ACCOUNT_BACKEND!=='functions')throw new Error('CLOUD_BACKEND_REQUIRED');
     await uploadChunked(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId()); return;
   }
-  await uploadEncryptedGeneration(db!,uid,authorizedUid,envelope,expectedRevision);
+  await uploadEncryptedGeneration(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId());
+}
+
+/** Optional maintenance after a confirmed upload. Chunk history remains immutable. */
+export async function cloudPrune(uid:string,key:CryptoKey,salt:string,isAllowed:()=>boolean):Promise<void> {
+  if(chunkedCloudEnabled || !db || !isAllowed() || cloudUid()!==uid)return;
+  const marker='parola.cloud-retention-v1:'+uid;
+  try {
+    if(Date.now()-Number(localStorage.getItem(marker)||0)<86400000)return;
+    await pruneEncryptedGenerations(db,uid,()=>isAllowed()?cloudUid():null,key,salt);
+    if(isAllowed() && cloudUid()===uid)localStorage.setItem(marker,String(Date.now()));
+  } catch {/* Maintenance must never invalidate the confirmed backup. */}
 }
 
 export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelope | null> {

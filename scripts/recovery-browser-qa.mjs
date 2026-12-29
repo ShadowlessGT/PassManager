@@ -16,7 +16,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import RecoveryPanel from '/src/RecoveryPanel';
 import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot,inspectLocalVault} from '/src/storage';
-import {listStoredGenerations} from '/src/storage';
+import {listStoredGenerations,replaceVaultWithVerifiedCloudCopy,readPreviousLocalVault} from '/src/storage';
 import {maintainLocalRetention} from '/src/vaultRetention';
 import {newVault,blankEntry} from '/src/types';
 import {encryptVault,decryptVault,deriveVaultKey,newSalt} from '/src/crypto';
@@ -83,6 +83,13 @@ const run=async()=>{
  check(JSON.stringify(await readLocalVault())===JSON.stringify(env),'current unchanged');
  check(JSON.stringify(await readLocalSnapshot((await listLocalSnapshots())[0].id))===JSON.stringify(env),'snapshot unchanged');
  check(localStorage.getItem('qa-backup')===JSON.stringify(env),'cloud unchanged');
+ const historical=JSON.parse(localStorage.getItem('qa-backup'));
+ const temporary=await encryptVault(newVault(),key,salt);
+ await replaceVaultWithVerifiedCloudCopy(temporary);
+ await decryptVault(historical,key);
+ await replaceVaultWithVerifiedCloudCopy(historical);
+ check((await decryptVault(await readLocalVault(),key)).entries[0].title==='QA recovery','historical cloud restored');
+ check((await decryptVault(await readPreviousLocalVault(),key)).entries.length===0,'previous local preserved');
  let current=env;
  for(let i=0;i<25;i++){
    const next=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'Retention '+i}]},key,salt);

@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:usesCleartextTraffic="true">
         <!-- Synthetic fixture, available only in debug builds on the test emulator. -->
         <activity android:name=".ForensicFixtureActivity" android:exported="true" />
         <activity android:name=".StorageFaultFixtureActivity" android:exported="true" />
+        <activity android:name=".OtaFixtureActivity" android:exported="true" />
+        <activity android:name=".IdbFaultFixtureActivity" android:exported="true" />
     </application>
 </manifest>

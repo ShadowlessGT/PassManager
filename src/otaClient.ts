@@ -6,6 +6,9 @@ import {
   verifyOtaManifest,
 } from './otaManifest';
 import type { OtaRelease } from './otaManifest';
+import {prepareUpdateRecovery} from './updateSafety';
+import {inspectLocalVault,readLocalVault} from './storage';
+import {saveReplica,readReplica,replicaAvailable} from './vaultReplica';
 
 export function otaSupported(): boolean {
   return Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform();
@@ -60,7 +63,7 @@ async function fetchLimitedJson(url: string): Promise<unknown> {
 }
 
 export async function findParolaWebUpdate(): Promise<OtaRelease | null> {
-  if (!otaSupported() || !navigator.onLine) return null;
+  if (!otaSupported() || import.meta.env.VITE_P016_OTA_SAFE!=='true' || !navigator.onLine) return null;
   try {
     const info = await NativeApp.getInfo();
     const nativeCode = Number(info.build);
@@ -83,6 +86,9 @@ export async function findParolaWebUpdate(): Promise<OtaRelease | null> {
 
 export async function installParolaWebUpdate(release: OtaRelease): Promise<void> {
   if (!otaSupported()) throw new Error('Live-Updates sind nur in der Android-App verfügbar.');
+  // Enable only after the specific bundle and rollback path have been tested.
+  if(import.meta.env.VITE_P016_OTA_SAFE!=='true' || !replicaAvailable())
+    throw new Error('Live-Updates sind bis zur Sicherheitsprüfung gesperrt.');
   // Re-check authenticity and native compatibility before invoking native code;
   // all callers should obtain releases exclusively through findParolaWebUpdate.
   const latest = await findParolaWebUpdate();
@@ -97,6 +103,7 @@ export async function installParolaWebUpdate(release: OtaRelease): Promise<void>
   if (bundle.version !== latest.version || !bundle.id) {
     throw new Error('Das heruntergeladene Update ist ungültig.');
   }
+  await prepareUpdateRecovery({inspect:inspectLocalVault,read:readLocalVault,save:saveReplica,readReplica});
   // Explicit user approval is required; no automatic restart or code swap.
   // A cold WebView restart clears the in-memory vault key and locks the vault.
   await CapacitorUpdater.set({ id: bundle.id });

@@ -3,6 +3,7 @@ import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from 
 import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
 import {cloudCiphertextFits} from './chunkedCloud';
 import {maintainLocalRetention} from './vaultRetention';
+import {syncPendingCloud} from './cloudSync';
 import { inspectLocalVault } from './storage';
 import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -24,7 +25,7 @@ import { skipDuplicates } from './importer';
 import { exportEncryptedBackup, exportVaultCsv, newBackupFilename } from './vaultTransfer';
 import { saveUserExport, saveUserBinaryExport } from './fileExport';
 import { exportVaultXlsx } from './xlsxExport';
-import { failedUnlocks, resetFailedUnlocks } from './securityAttempts';
+import { resetFailedUnlocks } from './securityAttempts';
 import LicensePanel from './LicensePanel';
 import { lookupLicense, cachedLicense, clearLicenseCache } from './license';
 import type { LicenseStatus } from './license';
@@ -82,7 +83,7 @@ import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
 import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, queuePendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
-import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
+import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
@@ -435,7 +436,6 @@ export default function App() {
   const [showLocalSnapshots,setShowLocalSnapshots] = useState(false);
   const [localSnapshots,setLocalSnapshots] = useState<LocalSnapshot[]>([]);
   const [snapshotBusy,setSnapshotBusy] = useState(false);
-  const [failedCount, setFailedCount] = useState(failedUnlocks);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [networkPanel, setNetworkPanel] = useState<VaultEntry | true | null>(null);
   const [wifiCandidate,setWifiCandidate] = useState<{ssid:string;security:WifiSecurity}|null>(null);
@@ -724,20 +724,14 @@ export default function App() {
           return;
         }
         if(!stopped)setCloudWait('');
-        if(!pending.count) throw new Error('CLOUD_EMPTY');
-        if(!pending.sourceNonce || (await readLocalVault())?.nonce!==pending.sourceNonce)
-          throw new Error('CLOUD_CONFLICT');
-        let remote=await cloudDownload(uid);
-        if(vaultRevision(remote)!==vaultRevision(pending.envelope)) {
-          if(vaultRevision(remote)!==pending.expectedRevision) throw new Error('CLOUD_CONFLICT');
-          if(cloudUid()!==uid || !readCloudState(uid).enabled) return;
-          await cloudUpload(pending.envelope,pending.expectedRevision,uid,()=>readCloudState(uid).enabled);
-          remote=await cloudDownload(uid);
-        }
-        if(!remote || vaultRevision(remote)!==vaultRevision(pending.envelope)) throw new Error('Cloud verification failed');
-        if(cloudUid()!==uid) return;
-        writeCloudState(uid,verifiedCloudState(remote,pending.count,readCloudState(uid).enabled));
-        await acknowledgePendingCloud(pending,vaultRevision(remote)!);
+        await syncPendingCloud(pending,{
+          allowed:()=>cloudUid()===uid && readCloudState(uid).enabled,
+          local:readLocalVault,download:()=>cloudDownload(uid),
+          upload:(env,expected)=>cloudUpload(env,expected,uid,()=>readCloudState(uid).enabled),
+          verified:(remote,count)=>writeCloudState(uid,verifiedCloudState(remote,count,true)),
+          acknowledge:acknowledgePendingCloud
+        });
+        if(key && salt && readCloudState(uid).enabled)void cloudPrune(uid,key,salt,()=>readCloudState(uid).enabled);
         cloudRetryFailures.current=0; cloudRetryAfter.current=0; cloudBlockedRevision.current=null;
         if(!stopped){setCloudPending(false);setBackupStatusVersion(v=>v+1);}
       } catch (error) {
@@ -760,7 +754,7 @@ export default function App() {
     let listener:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;
     void NativeApp.addListener('appStateChange',state=>{if(state.isActive)online();}).then(h=>{if(stopped)void h.remove();else listener=h;}).catch(()=>{});
     return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',online);window.removeEventListener('parola-cloud-queue',online);if(listener)void listener.remove();};
-  },[cloudAccountUid,wifiOnly]);
+  },[cloudAccountUid,wifiOnly,key,salt]);
 
   async function gateSubmit(event: FormEvent) {
     event.preventDefault();
@@ -803,7 +797,6 @@ export default function App() {
           // Authentication failure can also indicate damaged ciphertext.
           // Never delete data on an unlock failure.
           resetFailedUnlocks();
-          setFailedCount(0);
           throw reason;
         }
         if(clear.entries.length && (await listReplicas()).length===0) {
@@ -821,7 +814,6 @@ export default function App() {
       if (!stored) await createLocalVault(opened);
       persistedEnvelope.current=opened;
       resetFailedUnlocks();
-      setFailedCount(0);
       hiddenSince.current = null;
       dataRef.current = clear;
       setKey(derived); setSalt(vaultSalt); setData(clear); setHasVault(true);
@@ -840,7 +832,6 @@ export default function App() {
       const clear = await decryptVault(stored, derived);
       persistedEnvelope.current=stored;
       resetFailedUnlocks();
-      setFailedCount(0);
       hiddenSince.current = null;
       dataRef.current = clear;
       setKey(derived); setSalt(stored.salt); setData(clear); lastActivity.current = Date.now();
@@ -1153,7 +1144,6 @@ export default function App() {
     catch { /* Old biometric key cannot unlock the new encrypted envelope. */ }
     setDeviceEnabled(false);
     resetFailedUnlocks();
-    setFailedCount(0);
     setNotice('Master-Passwort geändert. Ältere Sicherungen benötigen gegebenenfalls das frühere Passwort.');
   }
 
@@ -1413,9 +1403,6 @@ export default function App() {
             </label>
           </>}
           {gateError && <p className="error-box" role="alert">{gateError}</p>}
-          {hasVault && preferences.selfDestructEnabled && preferences.showRemainingAttempts && <p className="master-warning" role="status">
-            Noch {Math.max(0, preferences.selfDestructMaxAttempts - failedCount)} Versuche bis zur Löschung des lokalen Tresors.
-          </p>}
           <button className="primary-btn full" type="submit" disabled={working||(storageFailed&&!separateImport)}>{working ? 'Bitte prüfen...' : separateImport ? 'Import-Tresor anlegen' : hasVault ? t('auth.unlock') : t('auth.create')} <ArrowLeft className="arrow-right" size={18}/></button>
         </form>}
         {storageFailed&&<p role="alert">Lokaler Speicher nicht lesbar. Keine Neuerstellung möglich.</p>}
@@ -1734,7 +1721,6 @@ export default function App() {
 
             <StorageStatus revision={data} entryCount={entries.length}/>
             <SecurityOptions preferences={preferences} onChange={next => {
-              if (next.selfDestructEnabled !== preferences.selfDestructEnabled) { resetFailedUnlocks(); setFailedCount(0); }
               setPreferences(next);
             }}
               onChangeMaster={() => setShowMasterChange(true)}
