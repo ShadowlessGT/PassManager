@@ -43,3 +43,30 @@ Keine Veröffentlichung oder produktiven Infrastrukturänderungen. Chunk-Uploads
 Offen bleiben eine unabhängige Sicherheitsprüfung, physische Stromausfalltests auf freigegebener isolierter Hardware, echte ENOSPC- und Dateisystemtests, weitere Geräte und Altversionen, langfristige Offline-/Mehrgerätetests sowie die signierte Produktionslieferkette. Die Bereinigung kann bei beschädigten oder nicht authentifizierbaren Daten aussetzen. Die serverseitige Chunk-Prüfung kann AES-GCM ohne Master-Schlüssel nicht selbst authentifizieren und verlässt sich dafür auf die lokale Prüfung des autorisierten Clients.
 
 Im Repository wurden keine Deployment-Workflows gefunden. Externe Webhooks bleiben ohne Zugriff auf ihre Konfiguration unbestätigt. Es wurden keine Deploy-Skripte ausgeführt. Kosten und Voraussetzungen stehen in der [Kostenanalyse](P0-16-CLOUD-COST-ANALYSIS.md).
+
+## Finale Qualifizierung ab d7bb559
+
+Die folgenden Nachweise ergänzen die obige Matrix. Der Anwendungscode wurde für diese Qualifizierung nicht verändert. Alle neuen Tests nutzen synthetische Daten und lokale Emulatoren.
+
+| Anforderung | Technisch implementiert | Automatisiert verifiziert | Praktisch verifiziert | Offen und Restrisiko |
+|---|---|---|---|---|
+| Anmeldung und Cloud-Einwilligung | Ja | Auth-/Firestore-E2E | Echte Oberfläche in isoliertem Edge-Profil | Kein produktiver Auth-Dienst |
+| Automatische Sicherung nach Hinzufügen, Bearbeiten und Papierkorb | Ja | E2E vergleicht vollständige entschlüsselte Eintragsfelder mit lokalem Stand | Ja, Browser mit lokalen Firebase-Emulatoren | Leere Tresore ersetzen keine gefüllte Cloud-Sicherung |
+| Offline-Warteschlange, Neustart und Wiederanlauf | Ja | Zwei Offline-Änderungen, persistierte Queue, automatische Serverbestätigung | Ja, Browser-Neustart mit kontrolliertem SDK-Netzstatus | Keine physische Netzunterbrechung oder Android-Hintergrundgarantie |
+| Historische Wiederherstellung | Ja | Historische Generation entschlüsselt und vollständigen wiederhergestellten Inhalt verglichen | Ja, zweites unabhängiges Edge-Profil über Wiederherstellungsoberfläche | Kein neuer Android-Installationsnachweis |
+| Konflikte, Konto- und UID-Schutz, große Generationen | Ja, Chunk-Pfad optional | Vorhandene Firestore- und Integrationstests | Frühere Emulator-Nachweise oben | Chunk-Pfad standardmäßig aus, Produktionsregeln und Backend nicht bereitgestellt |
+| Lokale Haltbarkeit, Migration, APK und signiertes OTA | Ja, mit genannten Einschränkungen | Vorhandene Storage-, Android- und OTA-Tests | Frühere dedizierte Android-Emulator-Nachweise oben | Physischer Stromverlust, OEM-Verhalten und Produktionssignaturen offen |
+| Kritische interne Prüfung | Dokumentiert | 199 Anwendungstests und 21 Regelprüfungen bestanden | Codeprüfung und gezielte E2E-Prüfung | Kein unabhängiger Audit |
+| Physischer Stromausfall | Testplan erstellt | Phasen und Abnahmekriterien dokumentiert | Nicht durchgeführt | Separate Hardware und Freigabe erforderlich |
+| Unabhängige Sicherheitsabnahme und Produktionsfreigabe | Unterlagen vorbereitet | Nicht verifiziert | Ausstehend | Externe Prüfung, Hardwaretests und Lieferkette offen |
+
+### Reproduzierbare Nachweise
+
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-p016-cloud-e2e.ps1` erfolgreich. Der Test startet ausschließlich lokale Auth- und Firestore-Emulatoren mit Demo-Projekt und zwei getrennten Edge-Profilen. Der zweite Stand wird über die historische Auswahl der regulären Oberfläche wiederhergestellt.
+- `npm.cmd test` erfolgreich mit 199 Tests in 47 Dateien. `npm.cmd run build` erfolgreich. `npm.cmd run test:rules` erfolgreich mit 21 Regelprüfungen. `npm.cmd --prefix functions test` erfolgreich mit 14 Tests. `node scripts/recovery-browser-qa.mjs` erfolgreich.
+- Audit-Unterlagen stehen im [Audit-Paket](P0-16-AUDIT-PACKAGE.md), der nicht ausgeführte physische Test im [Hardware-Testplan](P0-16-POWER-LOSS-TEST-PLAN.md).
+- Die neuen Tests und Dokumente verwenden den Anwendungsstand `d7bb559`. Frühere Android-Nachweise beziehen sich auf die oben genannten Quellstände und wurden hier nicht erneut ausgeführt.
+
+### Freigabestatus
+
+Die genannten Softwarepfade sind implementiert und die neuen Browser-/Emulator-Nachweise sind bestanden. Eine unabhängige Sicherheitsabnahme sowie Produktionsfreigabe stehen aus. Physische Haltbarkeit und weitere Geräte-/Lieferkettenprüfungen sind weiterhin offen. P0.16 ist deshalb noch nicht vollständig sicherheitsqualifiziert. Keine Veröffentlichung, keine produktiven Firebase-Änderungen und keine Änderung am Samsung.
