@@ -1062,7 +1062,7 @@ export default function App() {
       const uid=cloudUid(); if(uid)setCloudConsent(uid,false);
       await disableDeviceUnlock();
       setDeviceEnabled(false);
-      await replaceVaultWithVerifiedCloudCopy(encrypted);
+      await replaceVaultWithVerifiedCloudCopy(encrypted,persistedEnvelope.current);
       lockVault();
       setHasVault(true);
       window.alert('Lokale Sicherung wiederhergestellt. Bitte mit dem Master-Passwort erneut entsperren.');
@@ -1314,7 +1314,7 @@ export default function App() {
       setDeviceEnabled(false);
       if(!dataRef.current||cloudUid()!==uid)throw new Error('Tresor oder Konto wurde gewechselt.');
       if(verified.entries.length) await saveReplica(replacement);
-      await replaceVaultWithVerifiedCloudCopy(replacement);
+      await replaceVaultWithVerifiedCloudCopy(replacement,persistedEnvelope.current);
       if(restoreSettings&&verified.backupSettings)setPreferences(p=>applyBackupSettings(p,verified.backupSettings));
       setPreviousBackupAvailable(true);
       setRestoreCandidate(null); setRestorePassword('');
@@ -1334,7 +1334,7 @@ export default function App() {
       const uid=cloudUid(); if(uid)setCloudConsent(uid,false);
       await disableDeviceUnlock();
       setDeviceEnabled(false);
-      if (!await restorePreviousLocalVault()) throw new Error('Keine vorherige lokale Sicherung gefunden.');
+      if (!await restorePreviousLocalVault(persistedEnvelope.current)) throw new Error('Keine vorherige lokale Sicherung gefunden.');
       setRestoreCandidate(null); setRestorePassword('');
       lockVault(); setHasVault(true);
       setNotice('Vorherigen Tresor wiederhergestellt. Bitte erneut entsperren.');

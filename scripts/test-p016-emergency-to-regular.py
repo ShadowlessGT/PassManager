@@ -51,7 +51,9 @@ def tap(node):
 
 if not resume and not regular:
     adb("shell", "svc", "wifi", "disable")
-    adb("shell", "svc", "data", "disable")
+    # Wi-Fi-only emulator images can lack the telephony service entirely.
+    if "not found" not in adb("shell", "service", "check", "phone").lower():
+        adb("shell", "svc", "data", "disable")
     adb("install", emergency)
     adb("shell", "am", "start", "-n", package + "/.SyntheticRecoveryFixtureActivity")
     wait_text("SYNTHETIC_FIXTURE_READY")
@@ -65,10 +67,9 @@ if not any("Nativen forensischen Zugriff" in n.get("text", "") for n in items):
     tap(next(n for n in items if "Notfallzugriff / Sicherungen" in n.get("text", "")))
 items = wait_text("Nativen forensischen Zugriff")
 tap(next(n for n in items if "Nativen forensischen Zugriff" in n.get("text", "")))
-items = wait_text("Parola · Forensischer Notfallzugriff")
+items = wait_text("[1-9][0-9]* Format-Kandidaten")
 tap(next(n for n in items if n.get("class") == "android.widget.Spinner"))
-time.sleep(1)
-items = nodes()
+items = wait_text("Native Kopie")
 tap(next(n for n in items if n.get("class") == "android.widget.CheckedTextView" and "Native Kopie" in n.get("text", "")))
 time.sleep(1)
 items = nodes()

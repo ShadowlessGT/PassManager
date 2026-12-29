@@ -1,6 +1,6 @@
 # P0.16 Migration
 
-Aktueller Nachweis in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Beschädigte aktive Metadaten verhindern weitere Schreibvorgänge. Wiederherstellungen pausieren die automatische Cloud-Sicherung. Der Android-Test 39→39 entschlüsselte eine synthetische native Kopie. Play- und OTA-Übergänge bleiben offen.
+Aktueller Nachweis in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Beschädigte aktive Metadaten verhindern reguläre Schreibvorgänge. Wiederherstellungen pausieren die automatische Cloud-Sicherung. Android-Tests prüften 38→39 und 39→39 mit synthetischen Kopien. Lokale OTA- und Rollback-Tests nutzten Debug-Fixtures. Die signierte Produktionslieferkette und Play-Übergänge bleiben offen.
 
 Bestehende IndexedDB-Envelopes bleiben lesbar. Der erste erfolgreiche neue Schreibvorgang erzeugt die Revisionsmetadaten. Vorherige Daten werden als Rückfallkopie erhalten. Wiederherstellung verlangt lokale Entschlüsselung. Alte native Kopien werden nicht automatisch entfernt.
 

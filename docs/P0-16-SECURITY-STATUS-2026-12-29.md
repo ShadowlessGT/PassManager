@@ -1,48 +1,43 @@
-# P0.16 Sicherheitsstand
+# P0.16 Sicherheitsstand und Abschlussmatrix
 
-Stand `4ee7975` auf `main`. Die öffentliche Version 37 und der interne Teststand 39 bleiben unverändert. Die folgenden Änderungen sind Quellcodekandidaten. Es erfolgte keine Veröffentlichung, kein Zugriff auf produktive Tresore und keine Änderung am Samsung.
+Stand der Härtung auf `main` ausgehend von `3c22e2a`. Diese Matrix ersetzt frühere Zwischenstände. P0.16 ist **nicht vollständig abgenommen**. Die öffentliche Version 37 und der interne Stand 39 bleiben unverändert. Es wurden keine Releases, produktiven Firebase-Änderungen oder Änderungen am Samsung durchgeführt.
 
-## Abschlussmatrix
+„Praktisch“ bezeichnet ausschließlich synthetische Daten in isolierten Testumgebungen. Ein Testtresor ist kein Nachweis für die Wiederherstellung des ursprünglichen persönlichen Tresors. Produktionsreife bleibt für die Gesamtarchitektur offen.
 
-Die Produktionsreife ist für alle Zeilen **offen**. „Praktisch“ bezieht sich ausschließlich auf synthetische Daten. Ein geprüfter Testtresor belegt keine Wiederherstellung der ursprünglichen Kundendaten.
+## Sicherheitsmatrix
 
-| Sicherheitsanforderung | Implementierung | Automatisierter / praktischer Nachweis | Wiederherstellungsnachweis | Restrisiko / Blocker | Cloud-Kosten | Commit |
+| Anforderung | Implementierung | Automatisierter / praktischer Nachweis | Wiederherstellung | Restrisiko / Blocker | Kosten | Quellstand |
 |---|---|---|---|---|---|---|
-| Fail-Closed, Neuinstallation | Implementiert | Storage-Tests, echter Browser-IDB | Synthetische Generation geöffnet | Vollständig fehlender App-Speicher ist von Neuinstallation lokal nicht sicher unterscheidbar | Keine | 7c9d771, ec8c526 |
-| Native verschlüsselte Kopien | Implementiert für Android | JVM, Debug-Build, Emulator | Native Kopie lokal entschlüsselt | Gleiches Gerät und Dateisystem; iOS ohne gleichwertigen nativen Nachweis | Keine | d091b89 |
-| Atomare Speicherung | Teilweise verifiziert | Browser-Transaktionsabbruch, JVM-Kopie mit Fehler-Injektion | Vorheriger Stand unverändert | Stromausfall, echte Dateisystemfehler und vollständige Phasenmatrix offen | Keine | ec8c526, 6433ce4 |
-| Kapazität und Prozessabbruch | Teilweise implementiert | Native Platzreserve, injizierter Kopierfehler, Browser-Abbruch | Vorheriger Stand erhalten | Voller Datenträger und Prozess-Kill an allen Android-Schreibphasen praktisch offen | Keine | d091b89, ec8c526 |
-| Lokale Generationen und Zeiger | Implementiert | Revisions-, Digest- und Manipulationstests, Browser-IDB | Historische Kopien und beschädigter Zeiger geprüft | SHA-256 ersetzt keine AES-GCM-Prüfung; Aufbewahrung unbegrenzt | Keine | ec8c526, 6433ce4 |
-| Lokale Aufbewahrung | Teilweise | Erhalt älterer Stände geprüft | Alte Kopien bleiben auswählbar | Sichere begrenzte Bereinigung und Kapazitätsplanung fehlen | Keine | 7c9d771 |
-| Migration und WebView | Teilweise verifiziert | Historischer Emulator-Test 38→39, aktueller Debug-Update-/Wiederholungstest 39→39 | Native synthetische Kopie geöffnet | Play-Signatur, OTA/Rollback und weitere Altversionen praktisch offen | Keine | c7ecdc2 |
-| Master-Passwort-Wechsel | Implementiert, teilweise verifiziert | Storage-Tests, Outbox-Pfad | Alte verschlüsselte Generation bleibt erhalten | Alte Generation braucht früheres Passwort; Biometrie auf Geräten prüfen | Wie Cloud-Upload bei Einwilligung | ec8c526 |
-| Selbstzerstörung | Automatische Löschung deaktiviert | Sicherheitstests | Keine Löschung bei Entsperrfehler | Alte Passwörter bleiben für erhaltene Generationen relevant | Keine | 7c9d771 |
-| Cloud-Einwilligung und Outbox | Implementiert | Storage- und Netzwerk-Tests, Browser-QA | Verschlüsselte Warteschlange, UID- und Revisionsprüfung | Geschlossene App wartet bis Neustart; kein nativer Hintergrunddienst | Reads/Writes bei Upload und Wiederholung | d091b89, 9fe68aa |
-| WLAN und Pausieren | Implementiert | Netzwerk-Tests, Build | Warteschlange bleibt erhalten | Bereits gesendete einzelne Requests lassen sich nicht zurückrufen | Geringere Mobilfunknutzung, keine garantierte Kostenreduktion | d091b89, 9fe68aa |
-| Cloud-Generationen und Konflikte | Implementiert für bisherigen Pfad | Firestore-Emulator, Konflikt und Wiederholung | Historische Generation bleibt erhalten | Produktionsregeln und Altclients unverändert; bisheriger Pfad hat Dokumentlimit | Reads/Writes und Speicher je Generation | 7c9d771 |
-| Große Cloud-Tresore | Kandidat, standardmäßig deaktiviert | Firestore-Emulator mit >1 MB, echte synthetische AES-GCM-Entschlüsselung, Abbruch und Konkurrenz | Vollständiger Inhalt verglichen | Maximal 76,8 Mio. Base64-Zeichen; Regeln, Backend und Feature-Freigabe ausstehend. Client prüft Vollständigkeit, Regeln können nicht alle Teile validieren | Mehr Reads/Writes je Teil | ea0bcb8, 4ee7975 |
-| Cloud-Kontolöschung | Quellcode implementiert | 14 Backend-Tests unter lokalem Node 24 | Keine Löschung getestet mit Kundendaten | Verschachtelte Daten benötigen geprüfte serverseitige Bereinigung; Node-22-/Emulator-Integration offen | Löschoperationen und Reads | 9fe68aa |
-| Cloud-Historie und Wiederherstellung | Implementiert | Browser-QA, Cloud-Emulator | Synthetische Cloud- und lokale Entschlüsselung | Große Historien können Speicher und Read-Kosten erhöhen | Reads pro geladenem Stand | 6433ce4 |
-| Import und Export | Implementiert | Mapper- und Browser-Tests | Synthetische PasswordSafe- und .parola-Pfade | Persönlicher Import und Vollständigkeit der 324 Einträge nicht verifiziert | Keine lokale Nutzung | 7c9d771 |
-| Biometrie und Lizenz | Bestehender Pfad | Bestehende Tests, lokale Builds | Kein neuer praktischer Gerätenachweis | Keystore-Verlust, Rotation und Lizenzwechsel auf Geräten offen | Firebase-/Play-Dienste separat | 7c9d771 |
-| PITR, Backups, Export | Dokumentiert | Offizielle Dokumentation geprüft | Kein produktiver Restore durchgeführt | Projektkonfiguration, IAM, Kosten und Restore-Übung offen | Siehe Kostenanalyse | 4ee7975 |
-| Unabhängige Sicherheitsabnahme | Offen | Keine externe Prüfung | Kein ursprünglicher Kundentresor gerettet | Vollständige Ausfallmatrix und unabhängige Prüfung fehlen | Aufwand offen | 4ee7975 |
+| Fail-Closed und Neuinstallation | Implementiert | Storage- und Browser-IDB-Tests | Vorhandener beschädigter Stand bleibt erhalten | Vollständig verlorener App-Speicher ist lokal nicht sicher von Neuinstallation unterscheidbar | Lokal | 3c22e2a |
+| Native verschlüsselte Kopien | Android implementiert | JVM und Emulator mit AES-GCM | Vorherige oder neue Kopie entschlüsselt | Gleicher Datenträger, kein Schutz gegen dessen Totalverlust; iOS ohne gleichwertigen Nachweis | Lokal | 1c4f692 |
+| Atomare Speicherung und Abbruch | Implementiert, praktisch teilweise verifiziert | Prozess-Kill bei Verschlüsselung, vor Öffnen, nach Öffnen, Schreiben, Sync, Abschluss und Verifikation | Erwartete alte oder neue Kopie entschlüsselt | Echter Stromverlust und tatsächliches ENOSPC nicht simuliert; Kapazitätsprüfung und injizierter Fehler getestet | Lokal | 1c4f692 |
+| IndexedDB und Migration | Implementiert | Android-WebView-Kill vor/nach Schreiben und während Migration, Browser-Tests | Transaktionsrollback und alter Stand geprüft | Weitere WebView-/OEM-Versionen und reale beschädigte Dateisysteme offen | Lokal | 739efb0 |
+| Versionszeiger und Wiederherstellung | Implementiert | Metadaten-, Manipulations- und Compare-and-Swap-Tests | Veralteter Restore darf aktiven Stand nicht ersetzen | Prüfsumme allein authentifiziert keinen Tresor, Entschlüsselung erforderlich | Lokal | 739efb0 und nachfolgender Quellstand |
+| Lokale Aufbewahrung | Implementiert | Retention- und native Löschschutztests | Zwei authentifizierte unterschiedliche nichtleere Kopien je Schlüssel-Salt bleiben geschützt | Unverifizierte, alte manuelle und unbekannte Kopien bleiben erhalten. Keine absolute Speicherobergrenze bei wechselnden Schlüsseln oder unprüfbaren Kopien | Lokal | 1c4f692 |
+| Master-Passwort und Selbstzerstörung | Implementiert | Storage- und Sicherheitstests | Alte verschlüsselte Generation bleibt erhalten | Frühere Generationen benötigen früheres Passwort. Biometrie und Keystore-Rotation auf realen Geräten offen | Lokal | 3c22e2a und nachfolgender Quellstand |
+| Automatische Cloud-Sicherung | Implementiert bei Einwilligung | Worker-Tests, Firestore-Emulator mit mehreren automatischen Uploads, Offline-/Retry- und UID-Tests | Serverbestätigte verschlüsselte Generationen entschlüsselt | Kein nativer Hintergrunddienst bei geschlossener App, Wiederaufnahme beim nächsten Start | Reads/Writes je Versuch | 739efb0 |
+| Cloud-Konflikte | Implementiert für bisherigen Dokumentpfad | Emulator mit konkurrierenden Revisionen und alten Schreibclients | Beide gültigen Generationen bleiben erhalten | Produktionsregeln unverändert. Regeln müssen vor Freigabe separat geprüft und ausgerollt werden | Transaktions-Reads/Writes | 739efb0 |
+| Cloud-Aufbewahrung | Teilweise implementiert | Authentifizierte Bereinigung im Emulator, Schutz der letzten Kopien | Historische Generation erneut entschlüsselt | Bereinigung begrenzt auf bisherigen Pfad und Größenlimit. Große Historien und Chunk-Pfad bleiben unverändert | Bis zu 500 Dokumente / 32 MiB je Prüfung, maximal 50 Löschungen | 1c4f692 / 739efb0 |
+| Große Tresore und Anhänge | Kandidat standardmäßig deaktiviert | Emulator mit verschlüsselten synthetischen Bildern und großem Text, Abbruch und Konkurrenz | Vollständiger entschlüsselter Inhalt verglichen | Chunk-Regeln, serverseitige Durchsetzung, Grenzen und Aufbewahrung vor Freigabe offen | Reads/Writes je Teil, zusätzlicher Speicher | 4ee7975 / 739efb0 |
+| Cloud-Historie und Import | Implementiert | Browser-QA und Firestore-Emulator, PasswordSafe-/Parola-Importtests | Historischer synthetischer Stand entschlüsselt und wiederhergestellt, Vorgänger erhalten | Persönliche 324 Einträge nicht geprüft | Reads pro geladenem Stand | 739efb0 |
+| APK und OTA | Quellcode implementiert | Dedizierter Emulator 38→39 und 39→39, native Kopie; lokales OTA mit funktionierendem und absichtlich nicht bereitem Bundle samt Rollback | Synthetischer Tresor nach Update und Rollback geprüft | Keine Play-signierte Aktualisierung geprüft. OTA-Test nutzt Debug-Fixture, nicht die produktive signierte Lieferkette. OTA-Freigabeflag standardmäßig aus | Keine Test-Cloud | 739efb0 |
+| Biometrie und Lizenz | Bestehender Pfad | Unit-Tests und Build | Kein zusätzlicher praktischer Nachweis | OEM-Keystore, biometrische Änderung, Lizenzwechsel und Altgeräte offen | Externe Dienste separat | 3c22e2a |
+| Kontolöschung | Backend-Quellcode implementiert | 14 Node-22-Tests und Firebase-Admin-Integration gegen Emulator | Kein Test an Kundendaten | Produktionsbereitstellung und Berechtigungen nicht geprüft | Reads und Löschungen | 3c22e2a und nachfolgender Quellstand |
+| PITR, Backups und Exporte | Dokumentiert | Offizielle Dokumentation geprüft | Kein produktiver Restore | IAM, Kostenfreigabe und isolierte Restore-Übung offen | Siehe Kostenanalyse | 4ee7975 |
+| Unabhängige Sicherheitsprüfung | **Offen** | Eigene Codeprüfung und automatisierte Abhängigkeitsprüfung sind keine unabhängige Prüfung | Kein unabhängiger Nachweis | Externe Prüfung von Kryptografie, Speicher, Regeln und destruktiven Pfaden erforderlich | Prüfaufwand offen | 739efb0 und nachfolgender Quellstand |
 
-## Testnachweise
+## Prüfungen
 
-- `npm test` 182 Tests in 42 Dateien erfolgreich.
-- `npm run build` erfolgreich, Vite meldet große Bundles.
-- `npm run test:rules` erfolgreich mit lokalem Demo-Firestore. Erwartete abgewiesene Regeltests erzeugen Permission-Denied-Meldungen.
-- `node scripts/recovery-browser-qa.mjs` erfolgreich in isoliertem Edge-Profil mit synthetischer IndexedDB und Cloud-Testadapter.
-- `android/gradlew :app:testDebugUnitTest :app:assembleDebug` erfolgreich. JVM-Test unterbricht eine private Kopie und prüft Wiederholung.
-- Dedizierter Android-Emulator `parola-forensic-p016-77a657b1` mit synthetischem Bestand, Debug-Update 39→39 und native Entschlüsselung erfolgreich. Frühere 38→39-Ergebnisse stehen im Bereitschaftsbericht. Keine neue Play-signierte Installation geprüft.
-- `functions` Syntaxprüfung und 14 Tests erfolgreich unter Node 24. Zielruntime ist Node 22.
-- Keine echten Passwörter protokolliert. Der Produktionsvorfall vom 28./29.12. wurde als möglicher Fehlerpfad synthetisch reproduziert. Seine tatsächliche Ursache bleibt unbewiesen.
+- `npm test -- --run` mit 193 Tests in 45 Dateien. `npm run build`, Browser-QA und Firestore-Emulator-Regeltests separat ausführen.
+- Android `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`. Der Release-Build ist lokal unsigniert und wird nicht veröffentlicht.
+- `scripts/test-p016-storage-faults.py`, `scripts/test-p016-idb-interruption.py` und `scripts/test-p016-ota-rollback.py` verwenden ausschließlich explizit geprüfte dedizierte Emulatoren und synthetische Daten.
+- Der Vorfall vom 28./29.12. wurde als synthetischer möglicher Fehlerpfad untersucht. Seine tatsächliche Ursache ist unbewiesen.
+- `npm audit` für Root und Functions meldete zum Prüfzeitpunkt keine bekannten Schwachstellen. Abhängigkeiten und Advisories ändern sich. Eigene Codeprüfung ergänzte Restore-CAS und entfernte ungenutzte destruktive Pfade.
 
-## Freigabesperre und nächste Nachweise
+## Freigabesperre
 
-Keine internen oder öffentlichen Releases, produktiven Regeln, Backend-Deployments, OTA-Updates oder Migrationen. Die Chunk-Funktion bleibt ohne `VITE_P016_CHUNKED_CLOUD=true` deaktiviert. Vor einer späteren Freigabe sind passende Regeln, serverseitige Kontolöschung, Ressourcenlimits und Wiederherstellung unter Fehlerbedingungen getrennt zu prüfen. Der normale Client verlangt zusätzlich `VITE_DELETE_ACCOUNT_BACKEND=functions` für Chunk-Uploads. Ein gesetztes Flag bestätigt keine Backend-Bereitstellung.
+Keine öffentliche oder interne Veröffentlichung, keine produktiven Firebase-Regeln, Backends, OTA-Updates oder Migrationen. Chunk-Uploads bleiben ohne `VITE_P016_CHUNKED_CLOUD=true` und `VITE_DELETE_ACCOUNT_BACKEND=functions` deaktiviert. Diese Flags bestätigen keine Bereitstellung. Der sichere OTA-Pfad benötigt `VITE_P016_OTA_SAFE` und bleibt standardmäßig deaktiviert.
 
-GitHub enthält keine versionierten Actions-Workflows. Die geprüften Push-Commits hatten keine GitHub-Actions-Läufe. Externe Webhooks und Deployment-Integrationen konnten ohne Produktionszugriff nicht vollständig ausgeschlossen werden. Manuelle Deploy-Skripte wurden nicht ausgeführt.
+Im Repository wurden keine automatischen Deployment-Workflows gefunden. Externe Webhooks sind ohne Zugriff auf deren Konfiguration nicht vollständig auszuschließen. Es wurden keine Deploy-Skripte ausgeführt.
 
-Für eine vollständige Abnahme fehlen insbesondere Android-Kill- und Speichermangeltests in allen kritischen Phasen, OTA-/Rollback-Prüfungen, echte Offline-Langzeit- und Mehrgerätetests, sichere Aufbewahrungsgrenzen, Node-22-Backend-Integration sowie ein unabhängiger Audit. Bei fehlender Bestätigung bleiben Sicherungen erhalten. Produktionsreife ist nicht bestätigt.
+Für eine vollständige Abnahme fehlen insbesondere unabhängige Prüfung, echte Speicher-/Stromausfalltests, weitere Geräte und historische Versionen, produktionsnahe signierte OTA-/Play-Tests, langfristige Offline-/Mehrgerätetests und eine vollständige Cloud-Aufbewahrung für große Chunk-Tresore. Die lokale und Cloud-Bereinigung löscht nur im jeweils geprüften Umfang. Nicht verifizierte Kopien bleiben erhalten.

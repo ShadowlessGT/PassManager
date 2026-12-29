@@ -1,6 +1,8 @@
 # P0.16 Speicherarchitektur
 
-Aktueller Nachweis in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Vor dem Fortschreiben wird der aktive Digest geprüft. Native Kopien reservieren freien Speicher und synchronisieren den Dateideskriptor vor der Bestätigung. Eine automatische Löschung historischer Generationen bleibt gesperrt.
+Aktueller Nachweis in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Vor dem Fortschreiben wird der aktive Digest geprüft. Native Kopien reservieren freien Speicher und synchronisieren den Dateideskriptor vor der Bestätigung.
+
+Die begrenzte automatische Aufbewahrung schützt zwei unterschiedliche authentifizierte nichtleere Kopien je Salt. Unverifizierte und manuelle Kopien werden nicht automatisch gelöscht. Deshalb besteht keine absolute Speicherobergrenze.
 
 IndexedDB-Lesezugriffe brechen eine unerwartete Neuanlage ab. Die Einrichtung prüft vorhandene lokale Kopien und bei angemeldeter Sitzung den Cloud-Stand. Fehler bleiben Fehler. Schreibvorgänge erfordern die erwartete vorherige Revision.
 

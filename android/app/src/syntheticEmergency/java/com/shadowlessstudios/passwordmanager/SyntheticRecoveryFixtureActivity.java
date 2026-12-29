@@ -26,6 +26,12 @@ public class SyntheticRecoveryFixtureActivity extends Activity {
             if(!Build.FINGERPRINT.contains("sdk_gphone") || !Build.PRODUCT.contains("sdk_gphone"))
                 throw new IllegalStateException();
             File dir=new File(getNoBackupFilesDir(),"vault-replica");
+            // Android may recreate the activity after the fixture was written.
+            // Never rewrite the existing encrypted fixture on recreation.
+            if(state!=null && dir.isDirectory() && dir.list()!=null && dir.list().length==1) {
+                status.setText("SYNTHETIC_FIXTURE_READY");
+                return;
+            }
             if(!dir.isDirectory() && !dir.mkdirs())throw new IllegalStateException();
             if(dir.list()==null || dir.list().length!=0)throw new IllegalStateException();
             SecureRandom random=new SecureRandom();

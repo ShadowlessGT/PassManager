@@ -10,6 +10,10 @@
                     "check":  "node --check index.js \u0026\u0026 node --check playPurchase.js \u0026\u0026 node --check accountDeletion.js",
                     "test":  "node --test index.test.js playPurchase.test.js"
                 },
+    "overrides": {
+                    "faye-websocket": "0.12.0",
+                    "uuid": "11.1.1"
+    },
     "dependencies":  {
                          "firebase-admin":  "^13.5.0",
                          "firebase-functions":  "^7.0.0",

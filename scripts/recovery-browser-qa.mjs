@@ -18,6 +18,7 @@ import RecoveryPanel from '/src/RecoveryPanel';
 import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot,inspectLocalVault} from '/src/storage';
 import {listStoredGenerations,replaceVaultWithVerifiedCloudCopy,readPreviousLocalVault} from '/src/storage';
 import {maintainLocalRetention} from '/src/vaultRetention';
+import {readLocalPdf} from '/src/localPdfText';
 import {newVault,blankEntry} from '/src/types';
 import {encryptVault,decryptVault,deriveVaultKey,newSalt} from '/src/crypto';
 import {savePreferences,loadPreferences} from '/src/preferences';
@@ -100,6 +101,17 @@ const run=async()=>{
  const after=await listStoredGenerations();
  check(after.length<before.length && after.length>=20,'authenticated retention');
  check((await decryptVault(await readLocalVault(),key)).entries[0].title==='Retention 24','active retained');
+ const stream='BT /F1 12 Tf 20 100 Td (Synthetic PDF import) Tj ET';
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>'+String.fromCharCode(10)+'stream'+String.fromCharCode(10)+stream+String.fromCharCode(10)+'endstream'];
+ const nl=String.fromCharCode(10);
+ let pdf='%PDF-1.4'+nl;const offsets=[0];
+ for(let i=0;i<objects.length;i++){offsets.push(pdf.length);pdf+=(i+1)+' 0 obj'+nl+objects[i]+nl+'endobj'+nl;}
+ const xref=pdf.length;pdf+='xref'+nl+'0 6'+nl+'0000000000 65535 f '+nl+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n '+nl).join('')+
+   'trailer'+nl+'<< /Size 6 /Root 1 0 R >>'+nl+'startxref'+nl+xref+nl+'%%EOF';
+ const extracted=await readLocalPdf(new File([pdf],'synthetic.pdf',{type:'application/pdf'}));
+ check(extracted.text.includes('Synthetic PDF import'),'PDF text import');
  return 'PASS';
 };
 run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.postMessage({id:phase,result:'FAIL '+e.message},'*'));

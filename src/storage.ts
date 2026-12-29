@@ -130,8 +130,9 @@ export async function readPreviousLocalVault(): Promise<EncryptedEnvelope | null
 }
 
 /** Atomically save the old vault before replacing it. */
-async function swapEncryptedVault(candidate: EncryptedEnvelope): Promise<void> {
+async function swapEncryptedVault(candidate: EncryptedEnvelope,expected:EncryptedEnvelope|null): Promise<void> {
   const digest=await envelopeDigest(candidate);
+  const previousDigest=expected?await envelopeDigest(expected):null;
   const db = await connect();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -139,13 +140,20 @@ async function swapEncryptedVault(candidate: EncryptedEnvelope): Promise<void> {
       const store = tx.objectStore(STORE);
       const existing = store.get(KEY);
       existing.onsuccess = () => {
+        const current=existing.result as EncryptedEnvelope|undefined;
+        if((current?.salt??null)!==(expected?.salt??null) || (current?.nonce??null)!==(expected?.nonce??null) ||
+          (current?.ciphertext??null)!==(expected?.ciphertext??null)){tx.abort();return;}
         // Preserve the previous fallback before replacing it. Snapshots may
         // use different passwords and remain available for read-only recovery.
         const previous = store.get(PRE_RESTORE_KEY);
         previous.onsuccess = () => {
           const meta=store.get(ACTIVE_META);
           meta.onsuccess=()=>{
-            const next=generationMetadata(digest,meta.result as GenerationMetadata|undefined);
+            const old=meta.result as GenerationMetadata|undefined;
+            const valid=old && old.format==='parola-encrypted-v1' && Number.isSafeInteger(old.revision) &&
+              old.revision>0 && !!old.vaultId && /^[a-f0-9-]{36}$/.test(old.generationId) && old.sha256===previousDigest;
+            if(old && !valid)store.put(old,'vault-meta:archive:'+crypto.randomUUID());
+            const next=generationMetadata(digest,valid?old:undefined);
             if (previous.result) store.put(previous.result, 'recovery:' + crypto.randomUUID());
             if (existing.result) store.put(existing.result, PRE_RESTORE_KEY);
             store.put(candidate,'generation:'+next.generationId);
@@ -164,15 +172,15 @@ async function swapEncryptedVault(candidate: EncryptedEnvelope): Promise<void> {
   }
 }
 
-export async function replaceVaultWithVerifiedCloudCopy(candidate: EncryptedEnvelope): Promise<void> {
+export async function replaceVaultWithVerifiedCloudCopy(candidate: EncryptedEnvelope,expected?:EncryptedEnvelope|null): Promise<void> {
   // Must be called only AFTER successfully decrypting and validating the candidate.
-  await swapEncryptedVault(candidate);
+  await swapEncryptedVault(candidate,expected===undefined?await readLocalVault():expected);
 }
 
-export async function restorePreviousLocalVault(): Promise<boolean> {
+export async function restorePreviousLocalVault(expected?:EncryptedEnvelope|null): Promise<boolean> {
   const previous = await readPreviousLocalVault();
   if (!previous) return false;
-  await swapEncryptedVault(previous);
+  await swapEncryptedVault(previous,expected===undefined?await readLocalVault():expected);
   return true;
 }
 

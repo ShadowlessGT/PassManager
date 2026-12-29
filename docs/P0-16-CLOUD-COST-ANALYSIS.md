@@ -2,6 +2,8 @@
 
 Stand 29.12.2026. Es wurden keine produktiven Einstellungen abgefragt oder kostenpflichtigen Dienste aktiviert. Die folgende Modellrechnung ist eine Schätzung, keine Rechnung oder Zusage.
 
+Die begrenzte automatische Bereinigung des bisherigen Dokumentpfads verursacht zusätzliche Reads zur Authentifizierung sowie Transaktions-Reads und Löschungen. Bei mehr als 500 Dokumenten oder 32 MiB Ciphertext-Länge entfällt die Bereinigung. Die Modellrechnung berücksichtigt diese Zusatzkosten und die neue Aufbewahrungsstrategie noch nicht.
+
 ## Zusätzliche Sicherungsoptionen
 
 - [PITR](https://firebase.google.com/docs/firestore/pitr) ermöglicht Wiederherstellung innerhalb eines Fensters von bis zu sieben Tagen. Zusätzlicher Speicher und Wiederherstellungsoperationen verursachen Kosten.
@@ -13,7 +15,7 @@ Beim Chunk-Kandidaten wachsen Reads und Writes mit der Zahl der Teile. Wiederhol
 
 Preisgrundlage ist beispielhaft Firestore Standard, regionale Standardpreise von 0,03 USD je 100.000 Reads, 0,09 USD je 100.000 Writes und etwa 0,15 USD je GiB und Monat. Preise und Region vor Freigabe prüfen. Quelle [Google Cloud Firestore Pricing](https://cloud.google.com/firestore/pricing). Freikontingente, Steuern, Index- und Metadatenaufschläge, Netzwerk, Auth und Backups sind nicht eingerechnet.
 
-Modell mit 100 KiB je gespeicherter Generation, 10 Änderungen pro Tag, 30 Tagen und hypothetisch 300 Generationen plus aktivem Dokument pro Nutzer im stationären Zustand. Je Upload angenommen fünf Reads und zwei Writes. Die aktuelle Implementierung besitzt noch keine automatische Cloud-Bereinigung, daher wächst der tatsächliche Speicher weiter.
+Modell mit 100 KiB je gespeicherter Generation, 10 Änderungen pro Tag, 30 Tagen und hypothetisch 300 Generationen plus aktivem Dokument pro Nutzer im stationären Zustand. Je Upload angenommen fünf Reads und zwei Writes. Die tatsächliche Aufbewahrung hängt von Änderungsrhythmus und Verifizierbarkeit ab. Große oder unverifizierbare Historien können weiter wachsen.
 
 | Aktive Nutzer | GiB | Reads/Monat USD | Writes/Monat USD | Speicher USD | Summe USD/Monat |
 |---:|---:|---:|---:|---:|---:|

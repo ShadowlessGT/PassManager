@@ -2,6 +2,16 @@
 
 Historischer Ausgangsstand. Die aktuelle Bewertung mit Tests, Restrisiken und Commit-IDs steht in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Eine Produktionsfreigabe liegt weiterhin nicht vor.
 
+## Eigene Prüfung der Härtung
+
+- Speicherpfade verlangen konsistente Metadaten und erwartete Vorgänger. Wiederherstellungen prüfen zusätzlich den aktiven verschlüsselten Stand vor dem Austausch. Native Kopien werden synchronisiert und vor dem Löschen erneut geprüft.
+- AES-GCM authentifiziert den entschlüsselten Inhalt. SHA-256 dient der Konsistenzprüfung und ersetzt keine Authentifizierung. Historische Kopien können ältere Master-Passwörter benötigen.
+- Unbenutzte destruktive Löschpfade wurden entfernt. Die Aufbewahrung erhält nicht verifizierbare Kopien und schützt authentifizierte Rückfallstände. Vollständig verlorene Datenträger bleiben ein Ausfallrisiko.
+- Die Firestore-Quellregeln und der Client prüfen revisionsgebundene Änderungen und Kontozuordnung. Emulatorprüfungen decken konkurrierende und veraltete Schreibvorgänge ab. Produktionsregeln wurden nicht geprüft oder geändert.
+- Abhängigkeiten wurden aktualisiert. Die lokalen Prüfungen mit `npm audit` meldeten zum Prüfzeitpunkt in beiden Paketen keine bekannten Schwachstellen. Das ist keine vollständige Kryptografieprüfung.
+
+Eine unabhängige Prüfung durch eine andere qualifizierte Stelle steht weiterhin aus. Diese Eigenprüfung und die automatisierten Tests erfüllen sie nicht.
+
 Stand d428f94, main. Grundlage sind Quellcode und P0.1–P0.15-Berichte. Die Produktionsursache ist unbekannt, die riskanten Pfade sind in P0.15 dokumentiert. Keine Produktionsänderungen oder Geräteinstallationen.
 
 | Schutzmaßnahme | Implementiert | Getestet | Produktionsreif | Offene Risiken |

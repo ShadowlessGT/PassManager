@@ -67,6 +67,11 @@ describe('storage recovery safety',()=>{
    await writeLocalVault(env(3),env(2));
    expect(await readLocalVault()).toEqual(env(3));
  });
+ it('rejects a restore over a concurrently changed vault',async()=>{
+   const records=database({current:env(2)});
+   await expect(replaceVaultWithVerifiedCloudCopy(env(3),env(1))).rejects.toThrow();
+   expect(records.get('current')).toEqual(env(2));
+ });
  it('replays the reported legacy incident with synthetic encrypted data',async()=>{
    const salt=newSalt(), key=await deriveVaultKey('synthetic original password',salt);
    const original={...newVault(),entries:[{...blankEntry(),title:'Synthetic entry',password:'dummy'}]};

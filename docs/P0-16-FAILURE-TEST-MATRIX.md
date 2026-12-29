@@ -2,6 +2,18 @@
 
 Die [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md) enthält den aktuellen Stand. Die nachfolgenden älteren Bewertungen beziehen sich auf die damaligen Testläufe.
 
+## Ergänzende Nachweise der Härtung
+
+| Fehlerfall | Ausführung | Ergebnis |
+|---|---|---|
+| Verschlüsselung und native Schreibphasen | `test-p016-storage-faults.py` auf dediziertem Android-Emulator | Prozess-Kill vor Öffnen, nach Öffnen, Schreiben, Sync, Abschluss und Verifikation sowie während Verschlüsselung. Alte oder neue Kopie entschlüsselt |
+| Speicherplatzmangel | Derselbe Test | Kapazitätsfehler injiziert, vorherige Kopie erhalten. Kein tatsächlich volles Dateisystem geprüft |
+| IndexedDB und Migration | `test-p016-idb-interruption.py` | WebView-Prozess vor/nach Schreiben und während Migration beendet, Rollback geprüft |
+| APK-Update | `test-p016-emergency-to-regular.py` | Synthetisch signierter Debug-Übergang 38→39, native Kopie entschlüsselt |
+| OTA und Rollback | `test-p016-ota-rollback.py` | Lokale Debug-Bundles mit erfolgreichem Start und Watchdog-Rollback, synthetische Kopie geprüft |
+| Cloud und Kontowechsel | `test:rules`, Worker-Tests und Browser-QA | Firestore-Emulator, konkurrierende Revisionen, Offline-/Retry- und UID-Prüfungen, historische Entschlüsselung |
+| Physischer Stromausfall, echtes ENOSPC, Play-signierte OTA-/APK-Kette | Nicht praktisch geprüft | Offen |
+
 Neu geprüft wurden ein echter IndexedDB-Transaktionsabbruch, ein beschädigter aktiver Zeiger, ein unterbrochener nativer Kopiervorgang sowie ein abgebrochener Cloud-Upload. Der Firestore-Emulator prüfte zwei konkurrierende Geräte, alte Schreibpfade und einen großen verschlüsselten Rundlauf. Diese Tests simulieren keinen physischen Stromausfall.
 
 | Bereich | Nachweis | Stand |

@@ -475,3 +475,6 @@ android/gradle-local.err
 
 # Local emergency signing credentials
 /signing.local.env
+
+# Kotlin Gradle compiler sessions
+/android/.kotlin/
