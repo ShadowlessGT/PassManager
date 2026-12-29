@@ -23,3 +23,11 @@ Google Play App Signing signiert ausgelieferte APKs mit dem App-Signaturschlüss
 Nach Verfügbarkeit eines internen Play-Releases sind Signaturkompatibilität und Updatepfad zu prüfen. Vor der Installation ist die ausdrückliche Nutzerfreigabe erforderlich. Kein Entfernen der App, kein Löschen ihrer Daten. Die Risiken aus P0.12 bleiben bestehen, insbesondere können fehlende oder überschriebene Datensätze nicht garantiert wiederhergestellt werden.
 
 Erst nach lokaler Entschlüsselung und separatem verschlüsseltem Export eines vom Nutzer als ursprünglich erkannten Tresors ist das Rettungsziel erreicht.
+
+## Signierungsprüfung
+
+Die gemeldete Zeile 90 der Fassung 942a1f8 ruft `ConvertFrom-SecureString` auf. Der vorherige Fehler in Zeile 47 betraf `ConvertTo-SecureString`. Beide gehören zu `Microsoft.PowerShell.Security`. Die benötigten Module werden jetzt ausdrücklich aus der Windows-PowerShell-Installation geladen. Die früheren Meldungen enthielten den ursprünglichen Befehlsnamen nicht separat.
+
+`scripts/test-emergency-signing.ps1` prüft die Befehlsauflösung und führt mit Windows PowerShell 5.1 einen isolierten Gesamttest aus. Er verwendet einen temporären JKS-Testkeystore, synthetische Eingaben für den grafischen Konvertierungspfad, DPAPI, eine lokale Kopie des Emergency-AAB und die tatsächlichen JDK-Werkzeuge. Die signierte Kopie wird geprüft. Der Testdialog wird mit synthetischen Werten gespeist, die manuelle Eingabe wird dabei nicht geprüft. Die temporären Testdateien werden entfernt.
+
+Der bestehende Produktionsprozess unter `tools/play-release` verwendet dieselbe DPAPI-Struktur und die gleichen JDK-Signierwerkzeuge. Seine automatische Übernahme setzt die lokale TAMGA-DPAPI-Datei voraus. Das zugehörige Verzeichnis fehlt auf diesem Rechner. Der zuletzt angezeigte reale Versuch erreichte die Keystore-Integritätsprüfung und wurde dort abgelehnt. Es liegt weiterhin keine erfolgreiche Produktionssignatur vor.
