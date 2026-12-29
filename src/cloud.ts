@@ -2,9 +2,10 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
+import { getFirestore, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
+import {uploadEncryptedGeneration} from './cloudGenerations';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -69,26 +70,11 @@ function requireCloudUser(): string {
   return auth.currentUser.uid;
 }
 
-export async function cloudUpload(envelope: EncryptedEnvelope, expectedRevision: string | null, expectedUid:string): Promise<void> {
+export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:string|null,expectedUid:string):Promise<void> {
   await auth?.authStateReady();
-  const uid = requireCloudUser();
+  const uid=requireCloudUser();
   if(uid!==expectedUid)throw new Error('ACCOUNT_CHANGED');
-  if (envelope.ciphertext.length >= 900000) throw new Error('CLOUD_TOO_LARGE');
-  const ref = doc(db!, 'vaults', uid);
-  await runTransaction(db!, async transaction => {
-    if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
-    const saved = await transaction.get(ref);
-    const current = saved.exists() ? saved.data().envelope as EncryptedEnvelope : null;
-    const revision = current ? current.nonce + ':' + current.updatedAt : null;
-    if (revision !== expectedRevision) throw new Error('CLOUD_CONFLICT');
-    if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
-    if (current) {
-      // Preserve the prior encrypted envelope in the same transaction.
-      const generation = doc(collection(ref, 'generations'), crypto.randomUUID());
-      transaction.set(generation, {envelope:current, updatedAt:serverTimestamp()});
-    }
-    transaction.set(ref, { envelope, updatedAt: serverTimestamp() });
-  });
+  await uploadEncryptedGeneration(db!,uid,cloudUid,envelope,expectedRevision);
 }
 
 export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelope | null> {

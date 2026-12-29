@@ -52,7 +52,8 @@ export async function readLocalVault(): Promise<EncryptedEnvelope | null> {
   catch (e) { if (e instanceof MissingVaultDatabase) return null; throw e; }
 }
 
-export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope): Promise<void> {
+export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string; count:number };
+export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
   const db = await connect();
   try {
@@ -68,6 +69,7 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
         }
         // Preserve the prior encrypted revision in the same transaction.
         store.put(current,'recovery:'+crypto.randomUUID());
+        if (pending) store.put(pending,'cloud-outbox:'+pending.uid);
         store.put(envelope,KEY);
       };
       tx.oncomplete=()=>resolve();
@@ -247,4 +249,29 @@ export async function listRecoveryCopies(): Promise<string[]> {
 export async function readRecoveryCopy(id:string):Promise<EncryptedEnvelope|null> {
   if(!/^recovery:[a-f0-9-]{36}$/.test(id)) throw new Error('Ungültige Kennung.');
   return (await transaction('readonly',store=>store.get(id))) ?? null;
+}
+
+/** The encrypted outbox shares the local commit transaction. No plaintext is queued. */
+export async function readPendingCloud(uid:string):Promise<PendingCloudBackup|null> {
+  try { return (await transaction('readonly',s=>s.get('cloud-outbox:'+uid))) ?? null; }
+  catch(e) { if(e instanceof MissingVaultDatabase)return null; throw e; }
+}
+export async function acknowledgePendingCloud(sent:PendingCloudBackup, revision:string):Promise<void> {
+  const db=await connect();
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite'), store=tx.objectStore(STORE);
+      const key='cloud-outbox:'+sent.uid, request=store.get(key);
+      request.onsuccess=()=>{
+        const current=request.result as PendingCloudBackup|undefined;
+        if(!current)return;
+        if(current.envelope.nonce===sent.envelope.nonce)store.delete(key);
+        else if(current.expectedRevision===sent.expectedRevision)
+          store.put({...current,expectedRevision:revision},key);
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error??new Error('Outbox update failed'));
+      tx.onerror=()=>reject(tx.error??new Error('Outbox update failed'));
+    });
+  } finally {db.close();}
 }

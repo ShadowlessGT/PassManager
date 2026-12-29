@@ -113,3 +113,26 @@ describe('durable vault revisions',()=>{
    expect([...records.entries()].filter(([k])=>k.startsWith('recovery:')).map(([,v])=>v)).toEqual([env(1)]);
  });
 });
+
+describe('encrypted cloud outbox',()=>{
+ it('commits the pending upload with the local revision and acknowledges only the matching upload',async()=>{
+   const {readPendingCloud,acknowledgePendingCloud}=await import('./storage');
+   const records=database({current:env(1)});
+   const first={uid:'synthetic-owner',envelope:env(2),expectedRevision:'remote:1',count:1};
+   await writeLocalVault(env(2),env(1),first);
+   expect(await readPendingCloud(first.uid)).toEqual(first);
+   const newer={...first,envelope:env(3)};
+   await writeLocalVault(env(3),env(2),newer);
+   await acknowledgePendingCloud(first,'remote:2');
+   expect(await readPendingCloud(first.uid)).toEqual({...newer,expectedRevision:'remote:2'});
+   await acknowledgePendingCloud({...newer,expectedRevision:'remote:2'},'remote:3');
+   expect(await readPendingCloud(first.uid)).toBeNull();
+   expect(records.get('current')).toEqual(env(3));
+ });
+ it('does not enqueue a conflicting local write',async()=>{
+   const {readPendingCloud}=await import('./storage');
+   database({current:env(2)});
+   await expect(writeLocalVault(env(3),env(1),{uid:'synthetic-owner',envelope:env(3),expectedRevision:'remote:1',count:1})).rejects.toThrow();
+   expect(await readPendingCloud('synthetic-owner')).toBeNull();
+ });
+});

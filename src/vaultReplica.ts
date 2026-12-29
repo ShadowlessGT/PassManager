@@ -10,9 +10,11 @@ type Replica = {
 const replica=registerPlugin<Replica>('ParolaVaultReplica');
 export const replicaAvailable=()=>Capacitor.getPlatform()==='android' && Capacitor.isPluginAvailable('ParolaVaultReplica');
 export async function saveReplica(envelope:EncryptedEnvelope) {
+  if(Capacitor.getPlatform()==='android' && !replicaAvailable()) throw new Error('Native Sicherung nicht verfügbar.');
   if(replicaAvailable()) await replica.save({envelope:JSON.stringify(envelope)});
 }
 export async function listReplicas():Promise<string[]> {
+  if(Capacitor.getPlatform()==='android' && !replicaAvailable()) throw new Error('Nativer Speicher nicht verfügbar.');
   return replicaAvailable() ? (await replica.list()).ids : [];
 }
 export async function readReplica(id:string):Promise<EncryptedEnvelope> {

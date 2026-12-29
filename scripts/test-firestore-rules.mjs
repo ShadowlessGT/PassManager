@@ -9,6 +9,25 @@ const anon = env.unauthenticatedContext().firestore();
 const vaultOwner = doc(owner,'vaults','owner');
 const generation = doc(owner,'vaults','owner','generations','test');
 try {
+const {createServer}=await import('vite');
+const vite=await createServer({configFile:false,server:{middlewareMode:true},appType:'custom',logLevel:'silent'});
+try {
+  const {uploadEncryptedGeneration}=await vite.ssrLoadModule('/src/cloudGenerations.ts');
+  const backupDb=env.authenticatedContext('backup-owner').firestore();
+  const first=envelope(),second={...envelope(),nonce:'D'.repeat(16)};
+  const rev=e=>e.nonce+':'+e.updatedAt;
+  await uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',first,null);
+  await uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',first,null);
+  await uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',second,rev(first));
+  await import('node:assert/strict').then(({default:a})=>a.rejects(
+    uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'backup-owner',envelope(),rev(first)),/CLOUD_CONFLICT/));
+  await import('node:assert/strict').then(({default:a})=>a.rejects(
+    uploadEncryptedGeneration(backupDb,'backup-owner',()=> 'other-owner',envelope(),rev(second)),/ACCOUNT_CHANGED/));
+  const {collection,getDocs}=await import('firebase/firestore');
+  const generations=await getDocs(collection(backupDb,'vaults','backup-owner','generations'));
+  if(generations.size!==2)throw Error('Unexpected generation count');
+} finally {await vite.close();}
+
 await assertFails(getDoc(doc(anon,'vaults','owner')));
 await assertSucceeds(setDoc(vaultOwner,{envelope:envelope(),updatedAt:serverTimestamp()}));
 await assertSucceeds(getDoc(vaultOwner));

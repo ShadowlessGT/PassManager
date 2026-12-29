@@ -77,7 +77,7 @@ import { Clipboard } from '@capacitor/clipboard';
 import { decryptVault, deriveVaultKey, encryptVault, newSalt } from './crypto';
 import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
-import { createLocalVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange } from './storage';
+import { createLocalVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
@@ -410,7 +410,7 @@ export default function App() {
   const ultra=!!cloudAccountUid&&licenseState?.uid===cloudAccountUid&&licenseState.grant.active===true&&(licenseState.grant.expiresAt===null||licenseState.grant.expiresAt>Date.now());
   const [cloudBusy, setCloudBusy] = useState(false);
   const [backupStatusVersion,setBackupStatusVersion]=useState(0);
-  const autoCloudQueue=useRef<Promise<void>>(Promise.resolve());
+  const cloudWorkerBusy=useRef(false);
   const [cloudError, setCloudError] = useState('');
   const [cloudErrorSection,setCloudErrorSection] = useState<'account'|'backup'|'delete'>('account');
   const restoreOwner=useRef<string|null>(null);
@@ -691,6 +691,39 @@ export default function App() {
     return ()=>{active=false;};
   },[preferences.autoSnapshotEnabled,preferences.autoSnapshotIntervalMs,preferences.autoSnapshotRetention,key]);
 
+  useEffect(()=>{
+    let stopped=false;
+    const flush=async()=>{
+      const uid=cloudUid();
+      if(stopped || !uid || cloudWorkerBusy.current || !readCloudState(uid).enabled) return;
+      cloudWorkerBusy.current=true;
+      try {
+        const pending=await readPendingCloud(uid);
+        if(!pending || cloudUid()!==uid || !readCloudState(uid).enabled) return;
+        let remote=await cloudDownload(uid);
+        if(vaultRevision(remote)!==vaultRevision(pending.envelope)) {
+          if(vaultRevision(remote)!==pending.expectedRevision) throw new Error('CLOUD_CONFLICT');
+          if(cloudUid()!==uid || !readCloudState(uid).enabled) return;
+          await cloudUpload(pending.envelope,pending.expectedRevision,uid);
+          remote=await cloudDownload(uid);
+        }
+        if(!remote || vaultRevision(remote)!==vaultRevision(pending.envelope)) throw new Error('Cloud verification failed');
+        if(cloudUid()!==uid) return;
+        writeCloudState(uid,verifiedCloudState(remote,pending.count,readCloudState(uid).enabled));
+        await acknowledgePendingCloud(pending,vaultRevision(remote)!);
+        if(!stopped)setBackupStatusVersion(v=>v+1);
+      } catch {
+        try {writeCloudState(uid,{...readCloudState(uid),error:true});} catch { /* Keep outbox. */ }
+        if(!stopped)setBackupStatusVersion(v=>v+1);
+      } finally {cloudWorkerBusy.current=false;}
+    };
+    void flush();
+    const timer=window.setInterval(()=>void flush(),30000);
+    const online=()=>void flush();
+    window.addEventListener('online',online);
+    return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',online);};
+  },[cloudAccountUid]);
+
   async function gateSubmit(event: FormEvent) {
     event.preventDefault();
     setGateError('');
@@ -773,33 +806,19 @@ export default function App() {
       if(JSON.stringify(checked)!==JSON.stringify(next)) throw new Error('Tresorpr¸fung fehlgeschlagen.');
       // Persist and verify the independent Android copy before acknowledging the edit.
       await saveReplica(encrypted);
-      await writeLocalVault(encrypted,persistedEnvelope.current);
+      const uid=cloudUid();
+      const cloudState=uid ? readCloudState(uid) : null;
+      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && cloudState.revision && next.entries.length
+        ? {uid,envelope:await encryptVault(backupData(next,preferences,true),activeKey,activeSalt),
+          expectedRevision:cloudState.revision,count:next.entries.length} : undefined;
+      await writeLocalVault(encrypted,persistedEnvelope.current,pending);
       persistedEnvelope.current=encrypted;
       if (preferences.autoSnapshotEnabled) {
         // Snapshot errors must never undo a successfully encrypted credential edit.
         try { await saveLocalSnapshot(encrypted,preferences.autoSnapshotRetention,preferences.autoSnapshotIntervalMs); }
         catch { setNotice('Eintrag gespeichert, aber lokale Zusatzsicherung fehlgeschlagen.'); }
       }
-      const uid=cloudUid();
-      if(uid && next.entries.length && readCloudState(uid).enabled) {
-        autoCloudQueue.current=autoCloudQueue.current.catch(()=>{}).then(async()=>{
-          const state=readCloudState(uid);
-          if(cloudUid()!==uid || !state.enabled || !state.revision) return;
-          const remote=await cloudDownload(uid);
-          if(vaultRevision(remote)!==state.revision) throw new Error('CLOUD_CONFLICT');
-          const backup=await encryptVault(backupData(next,preferences,false),activeKey,activeSalt);
-          if(!readCloudState(uid).enabled || cloudUid()!==uid) return;
-          await cloudUpload(backup,state.revision,uid);
-          const verified=await cloudDownload(uid);
-          if(vaultRevision(verified)!==vaultRevision(backup) || !verified) throw new Error('Cloud verification failed');
-          writeCloudState(uid,verifiedCloudState(verified,next.entries.length,true));
-          setBackupStatusVersion(v=>v+1);
-        }).catch(()=>{
-          try { writeCloudState(uid,{...readCloudState(uid),error:true}); } catch { /* Status storage unavailable. */ }
-          setBackupStatusVersion(v=>v+1);
-          setNotice('Automatische Cloud-Sicherung fehlgeschlagen. Bitte Sicherungsstatus pr√ºfen.');
-        });
-      }
+      if(pending) setBackupStatusVersion(v=>v+1);
       // Locking the UI must not be undone by a pending write.
       if (dataRef.current !== null) { dataRef.current = next; setData(next); }
     });
@@ -1130,7 +1149,7 @@ export default function App() {
       const latest=dataRef.current, uid=cloudUid();
       if(!latest||!key||!uid)throw new Error('Kein lokaler Tresor oder Konto.');
       if(!latest.entries.length) throw new Error('Leere Tresore werden nicht in die Cloud gesichert.');
-      const payload=backupData(latest,preferences,false);
+      const payload=backupData(latest,preferences,true);
       const stored=await encryptVault(payload,key,salt);
       if(stored.ciphertext.length>=900000)throw new Error('CLOUD_TOO_LARGE');
       const previous=await cloudDownload(uid);
@@ -1446,9 +1465,9 @@ export default function App() {
                   {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand pr√ºfen.</p>}
                   <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
                     disabled={!readCloudState(cloudAccountUid).revision}
-                    onChange={e=>{try{writeCloudState(cloudAccountUid,{...readCloudState(cloudAccountUid),enabled:e.target.checked});setBackupStatusVersion(v=>v+1);}
+                    onChange={e=>{try{writeCloudState(cloudAccountUid,{...readCloudState(cloudAccountUid),enabled:e.target.checked,fullConsent:e.target.checked});setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
-                    Automatische Cloud-Sicherung aktivieren</label>
+                    Automatische Cloud-Sicherung einschlieﬂlich Bilder und Anh‰nge aktivieren</label>
                   <p>Bitte zuerst eine Cloud-Sicherung manuell erstellen und pruefen.</p>
                 </div>
               </div>}
