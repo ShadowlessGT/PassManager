@@ -52,9 +52,25 @@ export async function readLocalVault(): Promise<EncryptedEnvelope | null> {
   catch (e) { if (e instanceof MissingVaultDatabase) return null; throw e; }
 }
 
+type GenerationMetadata = {
+  vaultId:string; generationId:string; revision:number; previousId:string|null;
+  createdAt:number; format:'parola-encrypted-v1'; sha256:string;
+};
+const ACTIVE_META='vault-meta:active';
+async function envelopeDigest(envelope:EncryptedEnvelope):Promise<string> {
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(envelope)));
+  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+}
+function generationMetadata(sha256:string,previous?:GenerationMetadata):GenerationMetadata {
+  return {vaultId:previous?.vaultId??crypto.randomUUID(),generationId:crypto.randomUUID(),
+    revision:(previous?.revision??0)+1,previousId:previous?.generationId??null,
+    createdAt:Date.now(),format:'parola-encrypted-v1',sha256};
+}
+
 export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string; count:number };
 export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
+  const digest=await envelopeDigest(envelope);
   const db = await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -67,10 +83,17 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
             current.ciphertext!==expected.ciphertext) {
           conflict=true; tx.abort(); return;
         }
-        // Preserve the prior encrypted revision in the same transaction.
-        store.put(current,'recovery:'+crypto.randomUUID());
-        if (pending) store.put(pending,'cloud-outbox:'+pending.uid);
-        store.put(envelope,KEY);
+        const metadata=store.get(ACTIVE_META);
+        metadata.onsuccess=()=>{
+          const old=metadata.result as GenerationMetadata|undefined;
+          const next=generationMetadata(digest,old);
+          store.put(current,'recovery:'+(old?.generationId??crypto.randomUUID()));
+          store.put(envelope,'generation:'+next.generationId);
+          store.put(next,'vault-meta:generation:'+next.generationId);
+          store.put(next,ACTIVE_META);
+          if (pending) store.put(pending,'cloud-outbox:'+pending.uid);
+          store.put(envelope,KEY);
+        };
       };
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(conflict ? new Error('Tresor wurde auf einem anderen Gerät oder Fenster geändert.') : tx.error ?? new Error('Speichern abgebrochen.'));
@@ -119,6 +142,7 @@ export async function readPreviousLocalVault(): Promise<EncryptedEnvelope | null
 
 /** Atomically save the old vault before replacing it. */
 async function swapEncryptedVault(candidate: EncryptedEnvelope): Promise<void> {
+  const digest=await envelopeDigest(candidate);
   const db = await connect();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -130,9 +154,16 @@ async function swapEncryptedVault(candidate: EncryptedEnvelope): Promise<void> {
         // use different passwords and remain available for read-only recovery.
         const previous = store.get(PRE_RESTORE_KEY);
         previous.onsuccess = () => {
-          if (previous.result) store.put(previous.result, 'recovery:' + crypto.randomUUID());
-          if (existing.result) store.put(existing.result, PRE_RESTORE_KEY);
-          store.put(candidate, KEY);
+          const meta=store.get(ACTIVE_META);
+          meta.onsuccess=()=>{
+            const next=generationMetadata(digest,meta.result as GenerationMetadata|undefined);
+            if (previous.result) store.put(previous.result, 'recovery:' + crypto.randomUUID());
+            if (existing.result) store.put(existing.result, PRE_RESTORE_KEY);
+            store.put(candidate,'generation:'+next.generationId);
+            store.put(next,'vault-meta:generation:'+next.generationId);
+            store.put(next,ACTIVE_META);
+            store.put(candidate, KEY);
+          };
         };
       };
       tx.oncomplete = () => resolve();
@@ -208,13 +239,18 @@ export async function saveLocalSnapshot(envelope: EncryptedEnvelope, maxCount: n
 
 /** Never overwrite an existing vault or create over recovery copies. */
 export async function createLocalVault(envelope: EncryptedEnvelope): Promise<void> {
+  const metadata=generationMetadata(await envelopeDigest(envelope));
   const db = await connect(true);
   try {
     await new Promise<void>((resolve,reject)=>{
       const tx=db.transaction(STORE,'readwrite');
       const store=tx.objectStore(STORE);
       const count=store.count();
-      count.onsuccess=()=>{if(count.result!==0){tx.abort();return;}store.add(envelope,KEY);};
+      count.onsuccess=()=>{if(count.result!==0){tx.abort();return;}
+        store.add(envelope,'generation:'+metadata.generationId);
+        store.add(metadata,'vault-meta:generation:'+metadata.generationId);
+        store.add(metadata,ACTIVE_META);
+        store.add(envelope,KEY);};
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error??new Error('Existing recovery data: creation blocked'));
       tx.onerror=()=>reject(tx.error??new Error('Storage failure'));
@@ -225,7 +261,7 @@ export async function inspectLocalVault(): Promise<'existing'|'fresh'|'recovery'
   let db: IDBDatabase;
   try { db=await connect(); } catch(e) { if(e instanceof MissingVaultDatabase)return 'fresh'; throw e; }
   try {
-    return await new Promise((resolve,reject)=>{
+    const state=await new Promise<'existing'|'fresh'|'recovery'|'corrupt'>((resolve,reject)=>{
       const tx=db.transaction(STORE,'readonly'), store=tx.objectStore(STORE);
       const keys=store.getAllKeys(), current=store.get(KEY);
       tx.oncomplete=()=>{
@@ -240,6 +276,14 @@ export async function inspectLocalVault(): Promise<'existing'|'fresh'|'recovery'
       tx.onerror=()=>reject(tx.error ?? new Error('Speicher nicht lesbar.'));
       tx.onabort=()=>reject(tx.error ?? new Error('Speicherzugriff abgebrochen.'));
     });
+    if(state!=='existing')return state;
+    const metadata=await transaction('readonly',store=>store.get(ACTIVE_META)) as GenerationMetadata|undefined;
+    if(!metadata)return state; // Legacy IndexedDB vault.
+    const current=await readLocalVault();
+    if(!current || metadata.format!=='parola-encrypted-v1' || !Number.isSafeInteger(metadata.revision) ||
+       metadata.revision<1 || !metadata.vaultId || !metadata.generationId ||
+       metadata.sha256!==await envelopeDigest(current))return 'corrupt';
+    return state;
   } finally { db.close(); }
 }
 export async function listRecoveryCopies(): Promise<string[]> {
@@ -274,4 +318,13 @@ export async function acknowledgePendingCloud(sent:PendingCloudBackup, revision:
       tx.onerror=()=>reject(tx.error??new Error('Outbox update failed'));
     });
   } finally {db.close();}
+}
+
+export async function listStoredGenerations():Promise<string[]> {
+  return (await transaction('readonly',store=>store.getAllKeys()))
+    .filter((key):key is string=>typeof key==='string' && /^generation:[a-f0-9-]{36}$/.test(key));
+}
+export async function readStoredGeneration(key:string):Promise<EncryptedEnvelope|null> {
+  if(!/^generation:[a-f0-9-]{36}$/.test(key))throw new Error('Ung�ltige Generation.');
+  return (await transaction('readonly',store=>store.get(key)))??null;
 }

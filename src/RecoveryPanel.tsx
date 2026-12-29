@@ -1,6 +1,6 @@
 import {listReplicas,readReplica} from './vaultReplica';
 import {useEffect,useRef,useState} from 'react';
-import {readLocalVault,readPreviousLocalVault,listLocalSnapshots,readLocalSnapshot,listRecoveryCopies,readRecoveryCopy} from './storage';
+import {readLocalVault,readPreviousLocalVault,listLocalSnapshots,readLocalSnapshot,listRecoveryCopies,readRecoveryCopy,listStoredGenerations,readStoredGeneration} from './storage';
 import {cloudConfigured,cloudGenerations,cloudUid,cloudSignIn,cloudSignInWithGoogle,cloudDownload,onCloudEmailChange} from './cloud';
 import {deriveVaultKey,decryptVault,type EncryptedEnvelope} from './crypto';
 import {parseEncryptedBackup} from './vaultTransfer';
@@ -12,6 +12,7 @@ export default function RecoveryPanel({onClose}:{onClose:()=>void}){
  useEffect(()=>{const off=onCloudEmailChange((_,id)=>{epoch.current++;setUid(id);setClear(null);setPassword('');setSources(s=>s.filter(x=>!x.uid));setSelected(0);});const hide=()=>{if(document.hidden){epoch.current++;setClear(null);setPassword('');setAccountPassword('');setRevealed(null);}};document.addEventListener('visibilitychange',hide);return()=>{epoch.current++;off();document.removeEventListener('visibilitychange',hide);};},[]);
  async function run(fn:()=>Promise<void>){if(active.current)return;active.current=true;setBusy(true);setStatus('');setClear(null);setRevealed(null);try{await fn();}catch{setStatus('Zugriff fehlgeschlagen. Keine Tresordaten wurden verändert.');}finally{active.current=false;setBusy(false);}}
  async function scan(){const found:typeof sources=[];let errors=0;const add=async(label:string,read:()=>Promise<EncryptedEnvelope|null>)=>{try{const env=await read();if(env)found.push({label,env});}catch{errors++;}};await add('Aktueller Tresor',readLocalVault);await add('Vorheriger Tresor',readPreviousLocalVault);try{for(const s of await listLocalSnapshots())await add(new Date(s.createdAt).toLocaleString(),()=>readLocalSnapshot(s.id));}catch{errors++;}try{for(const id of await listRecoveryCopies())await add('Frühere Wiederherstellungskopie',()=>readRecoveryCopy(id));}catch{errors++;}
+ try{for(const id of await listStoredGenerations())await add('Lokale Generation '+id.slice(11),()=>readStoredGeneration(id));}catch{errors++;}
  try{for(const id of await listReplicas())await add('Native Sicherung '+new Date(Number(id.slice(0,13))).toLocaleString(),()=>readReplica(id));}catch{errors++;}
  setSources(found);setSelected(0);setStatus(found.length+' lokale Quellen gefunden. '+(errors?'Einige Quellen konnten nicht gelesen werden.':''));}
  return <section className="gate-form"><h2>Notfallzugriff – nur lesen</h2><p>Keine Wiederherstellung überschreibt deinen Tresor. Verwende das ursprüngliche Master-Passwort.</p>

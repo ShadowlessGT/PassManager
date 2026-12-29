@@ -136,3 +136,21 @@ describe('encrypted cloud outbox',()=>{
    expect(await readPendingCloud('synthetic-owner')).toBeNull();
  });
 });
+
+describe('generation metadata',()=>{
+ it('chains revisions and detects a mismatched active digest',async()=>{
+   const records=database({current:env(1)});
+   const {inspectLocalVault,listStoredGenerations,readStoredGeneration}=await import('./storage');
+   await writeLocalVault(env(2),env(1));
+   const first=records.get('vault-meta:active') as {vaultId:string;generationId:string;revision:number};
+   await writeLocalVault(env(3),env(2));
+   const second=records.get('vault-meta:active') as typeof first & {previousId:string};
+   expect(second.vaultId).toBe(first.vaultId);
+   expect(second.previousId).toBe(first.generationId);
+   expect(second.revision).toBe(2);
+   expect(await listStoredGenerations()).toHaveLength(2);
+   expect(await readStoredGeneration('generation:'+first.generationId)).toEqual(env(2));
+   records.set('vault-meta:active',{...second,sha256:'invalid'});
+   expect(await inspectLocalVault()).toBe('corrupt');
+ });
+});
