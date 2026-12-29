@@ -7,8 +7,8 @@ android {
         applicationId "com.shadowlessstudios.passwordmanager"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 39
-        versionName "0.7.21"
+        versionCode 40
+        versionName "0.7.22"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -54,6 +54,17 @@ androidComponents {
             output.versionCode.set(38)
             output.versionName.set("0.7.21-emergency")
         }
+    }
+}
+
+// A regular V40 release must contain the explicitly configured web bundle.
+tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
+    doFirst {
+        def marker = file("src/main/assets/public/parola-p016-build.json")
+        if (!marker.exists()) throw new GradleException("Run npm run android:sync:p016-v40 before building V40 release.")
+        def config = new groovy.json.JsonSlurper().parse(marker)
+        if (config.versionCode != 40 || config.chunkedCloud != true || config.deleteAccountBackend != "functions")
+            throw new GradleException("Invalid P0.16 V40 web build configuration.")
     }
 }
 

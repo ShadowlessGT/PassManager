@@ -35,7 +35,7 @@ export async function qaAuthReady(){await auth!.authStateReady();}
   const config={
     VITE_FIREBASE_API_KEY:'synthetic-key',VITE_FIREBASE_AUTH_DOMAIN:'demo-parola-p016-e2e.firebaseapp.com',
     VITE_FIREBASE_PROJECT_ID:'demo-parola-p016-e2e',VITE_FIREBASE_APP_ID:'synthetic-app',
-    VITE_P016_CHUNKED_CLOUD:'false',VITE_DELETE_ACCOUNT_BACKEND:'',VITE_APPCHECK_ENABLED:'false'
+    VITE_P016_CHUNKED_CLOUD:'true',VITE_DELETE_ACCOUNT_BACKEND:'functions',VITE_APPCHECK_ENABLED:'false'
   };
   const define=Object.fromEntries(Object.entries(config).map(([k,v])=>['import.meta.env.'+k,JSON.stringify(v)]));
   await build({root,configFile:false,envDir:false,base:'./',plugins:[emulatorPlugin,react()],define,logLevel:'error',
@@ -72,7 +72,7 @@ export async function qaAuthReady(){await auth!.authStateReady();}
     child.on('error',()=>finish({error:'Edge could not start'}));
   }
   launch('source');
-  const outcome=await Promise.race([result,new Promise(r=>timer=setTimeout(()=>r({error:'timeout'}),240000))]);
+  const outcome=await Promise.race([result,new Promise(r=>timer=setTimeout(()=>r({error:'timeout'}),900000))]);
   if(outcome.error)throw Error('P016 E2E: '+outcome.error);
   console.log('P016 E2E PASS: '+outcome.result);
 }finally{

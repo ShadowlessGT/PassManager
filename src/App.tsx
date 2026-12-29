@@ -1,9 +1,9 @@
 import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
 import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
-import {cloudCiphertextFits} from './chunkedCloud';
+import {checkCloudCapacity,chunkedCloudEnabled} from './chunkedCloud';
 import {maintainLocalRetention} from './vaultRetention';
-import {syncPendingCloud} from './cloudSync';
+import {syncPendingCloud,sameEncryptedEnvelope} from './cloudSync';
 import { inspectLocalVault } from './storage';
 import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -83,7 +83,7 @@ import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
 import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, queuePendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
-import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
+import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
@@ -1208,6 +1208,8 @@ export default function App() {
       const latest=dataRef.current, local=await readLocalVault();
       if(!latest?.entries.length || !local || !key)throw new Error('Bitte zuerst einen nicht leeren Tresor öffnen.');
       const payload=backupData(latest,preferences,true);
+      const envelope=await encryptVault(payload,key,salt);
+      checkCloudCapacity(envelope.ciphertext.length);
       const remote=await cloudDownload(uid);
       if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
       if(remote) {
@@ -1215,8 +1217,10 @@ export default function App() {
         try {matches=JSON.stringify(await decryptVault(remote,key))===JSON.stringify(payload);}catch{/* Require review. */}
         if(!matches)throw new Error('Vorhandene Cloud-Sicherung zuerst prüfen.');
         writeCloudState(uid,verifiedCloudState(remote,latest.entries.length,false));
+        if(await cloudNeedsChunkMigration(uid)) {
+          await queuePendingCloud({uid,envelope,expectedRevision:vaultRevision(remote),count:latest.entries.length,sourceNonce:local.nonce});
+        }
       } else {
-        const envelope=await encryptVault(payload,key,salt);
         if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
         await queuePendingCloud({uid,envelope,expectedRevision:null,count:latest.entries.length,sourceNonce:local.nonce});
       }
@@ -1239,23 +1243,25 @@ export default function App() {
       if(!latest.entries.length) throw new Error('Leere Tresore werden nicht in die Cloud gesichert.');
       const payload=backupData(latest,preferences,true);
       const stored=await encryptVault(payload,key,salt);
-      if(!cloudCiphertextFits(stored.ciphertext.length))throw new Error('CLOUD_TOO_LARGE');
+      checkCloudCapacity(stored.ciphertext.length);
       const previous=await cloudDownload(uid);
       if(previous){
+        let same=false;
         try {
           const old=await decryptVault(previous,key);
-          if(JSON.stringify(old)===JSON.stringify(payload)){
+          same=JSON.stringify(old)===JSON.stringify(payload);
+          if(same && !await cloudNeedsChunkMigration(uid)){
             writeCloudState(uid,verifiedCloudState(previous,latest.entries.length,readCloudState(uid).enabled));
             setBackupStatusVersion(v=>v+1);
             setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;
           }
         }catch{/* Different master password or earlier backup; never silently overwrite. */}
-        if(!window.confirm('Vorhandene Cloud-Sicherung durch diesen vollständigen Tresor einschließlich Bildern ersetzen? Änderungen anderer Geräte werden nicht zusammengeführt. Die vorherige Cloud-Generation bleibt erhalten.'))return;
+        if(!same && !window.confirm('Vorhandene Cloud-Sicherung durch diesen vollständigen Tresor einschließlich Bildern ersetzen? Änderungen anderer Geräte werden nicht zusammengeführt. Die vorherige Cloud-Generation bleibt erhalten.'))return;
       }
       if(!dataRef.current||cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
       await cloudUpload(stored,vaultRevision(previous),uid);
       const verified=await cloudDownload(uid);
-      if(!verified || vaultRevision(verified)!==vaultRevision(stored)) throw new Error('Cloud verification failed');
+      if(!verified || !sameEncryptedEnvelope(verified,stored)) throw new Error('Cloud verification failed');
       writeCloudState(uid,verifiedCloudState(verified,latest.entries.length,readCloudState(uid).enabled));
       setBackupStatusVersion(v=>v+1);
       setNotice('Deine verschlüsselte Sicherung wurde gespeichert.');
@@ -1607,7 +1613,7 @@ export default function App() {
                   <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
                 </select></label>
                 {backupTarget==='cloud'?<>
-                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. Große Tresore können das Cloud-Limit überschreiten. Sichere dann zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
+                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. {chunkedCloudEnabled?'Das segmentierte Format erlaubt bis zu 76.800.000 Base64-Zeichen Ciphertext.':'Das Dokumentformat erlaubt weniger als 900.000 Base64-Zeichen Ciphertext.'} Sichere bei Überschreitung zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
                   <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>
                   {cloudAccountUid&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>

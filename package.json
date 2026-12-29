@@ -6,6 +6,8 @@
     "scripts": {
         "dev": "vite --host 0.0.0.0",
         "build": "tsc --noEmit && vite build",
+        "build:p016-v40": "tsc --noEmit && node scripts/build-p016-v40.mjs",
+        "android:sync:p016-v40": "npm run build:p016-v40 && cap sync android",
         "preview": "vite preview",
         "android:init": "npm run build && npx cap add android",
         "android:sync": "npm run build && npx cap sync android",

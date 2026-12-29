@@ -31,7 +31,7 @@ try {
   const {collection,getDocs}=await import('firebase/firestore');
   const generations=await getDocs(collection(backupDb,'vaults','backup-owner','generations'));
   if(generations.size!==2)throw Error('Unexpected generation count');
-  const {uploadChunked,downloadChunked,listChunked}=await vite.ssrLoadModule('/src/chunkedCloud.ts');
+  const {uploadChunked,downloadChunked,listChunked,needsChunkMigration}=await vite.ssrLoadModule('/src/chunkedCloud.ts');
   const assert=(await import('node:assert/strict')).default;
   const chunksDb=env.authenticatedContext('chunks-owner').firestore();
   const big={...envelope(),ciphertext:'C'.repeat(1_200_000)};
@@ -51,9 +51,15 @@ try {
   const migratedDb=env.authenticatedContext('legacy-owner').firestore();
   const legacy=envelope(), upgrade={...envelope(),nonce:'F'.repeat(16)};
   await setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()});
+  assert.equal(await needsChunkMigration(migratedDb,'legacy-owner',()=> 'legacy-owner'),true);
   await uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',upgrade,rev(legacy),'device-a');
+  assert.equal(await needsChunkMigration(migratedDb,'legacy-owner',()=> 'legacy-owner'),false);
   assert.deepEqual(await downloadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner'),upgrade);
-  assert.deepEqual((await getDoc(doc(migratedDb,'vaults','legacy-owner'))).data().envelope,legacy);
+  await assertFails(getDoc(doc(migratedDb,'vaults','legacy-owner')));
+  // The original root is archived before legacy reads are blocked.
+  const archived=await import('firebase/firestore').then(({collection,getDocs})=>getDocs(collection(migratedDb,'vaults','legacy-owner','generations')));
+  assert.ok(archived.docs.some(d=>JSON.stringify(d.data().envelope)===JSON.stringify(legacy) ||
+    Object.keys(legacy).every(k=>d.data().envelope[k]===legacy[k])));
   await assertFails(deleteDoc(doc(migratedDb,'vaults','legacy-owner')));
   const competing=[{...envelope(),nonce:'G'.repeat(16)},{...envelope(),nonce:'H'.repeat(16)}];
   const outcomes=await Promise.allSettled(competing.map((e,i)=>uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',e,rev(upgrade),'device-'+i)));

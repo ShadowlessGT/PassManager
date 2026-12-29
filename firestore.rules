@@ -28,7 +28,8 @@ service cloud.firestore {
     }
     // Client writes only encrypted vault envelopes; Firebase never receives secret plaintext.
     match /vaults/{uid} {
-      allow read: if owner(uid);
+      // Legacy clients must not read a stale root after a chunk head is active.
+      allow read: if owner(uid) && !chunkActive(uid);
       allow delete: if owner(uid) && !chunkActive(uid);
       allow create, update: if !chunkActive(uid) && request.auth != null
         && request.auth.uid == uid

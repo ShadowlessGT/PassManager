@@ -1,12 +1,17 @@
 import {doc, getDocFromServer, setDoc, runTransaction, serverTimestamp, type Firestore} from 'firebase/firestore';
 import {decryptVault,type EncryptedEnvelope} from './crypto';
 import {retentionPlan} from './vaultRetention';
+import {CLOUD_PART_SIZE as PART_SIZE,CLOUD_MAX_PARTS as MAX_PARTS} from './vaultLimits';
 
 // Candidate protocol. Enable only after the matching rules have been reviewed and deployed.
 export const chunkedCloudEnabled = import.meta.env.VITE_P016_CHUNKED_CLOUD === 'true';
-const PART_SIZE = 300_000;
-const MAX_PARTS = 256;
-export const cloudCiphertextFits = (length:number) => chunkedCloudEnabled ? length<=PART_SIZE*MAX_PARTS : length<900_000;
+export const chunkedCloudReady = chunkedCloudEnabled && import.meta.env.VITE_DELETE_ACCOUNT_BACKEND === 'functions';
+export const cloudCiphertextFits = (length:number) => chunkedCloudEnabled
+  ? chunkedCloudReady && length<=PART_SIZE*MAX_PARTS : length<900_000;
+export function checkCloudCapacity(length:number):void {
+  if(chunkedCloudEnabled && !chunkedCloudReady)throw new Error('CLOUD_BACKEND_REQUIRED');
+  if(!cloudCiphertextFits(length))throw new Error('CLOUD_TOO_LARGE');
+}
 type Manifest = {format:'parola-chunks-v1'; iterations:number; salt:string; nonce:string; updatedAt:number;
   parts:number; digest:string; vaultId:string; revision:number; previous:string|null; deviceId:string; pruned?:boolean};
 type Head = {generationId:string; vaultId:string; revision:number; token:string};
@@ -28,6 +33,14 @@ function headRef(db:Firestore,uid:string) {return doc(db,'vaults',uid,'chunkHead
 function generationRef(db:Firestore,uid:string,id:string) {return doc(db,'vaults',uid,'chunkGenerations',id);}
 function partRef(db:Firestore,uid:string,id:string,index:number) {return doc(generationRef(db,uid,id),'parts',String(index));}
 function checkUid(uid:string,getUid:()=>string|null) {if(getUid()!==uid)throw new Error('ACCOUNT_CHANGED');}
+
+export async function needsChunkMigration(db:Firestore,uid:string,getUid:()=>string|null):Promise<boolean> {
+  checkUid(uid,getUid);
+  const head=await getDocFromServer(headRef(db,uid));
+  const legacy=head.exists()?null:await getDocFromServer(doc(db,'vaults',uid));
+  checkUid(uid,getUid);
+  return !head.exists() && !!legacy?.exists();
+}
 
 async function readGeneration(db:Firestore,uid:string,id:string,getUid:()=>string|null):Promise<{envelope:EncryptedEnvelope; manifest:Manifest}> {
   if(!/^[a-f0-9]{64}$/.test(id))throw new Error('CLOUD_INVALID_GENERATION');
@@ -58,11 +71,11 @@ export async function uploadChunked(db:Firestore,uid:string,getUid:()=>string|nu
   validateEnvelope(envelope); checkUid(uid,getUid);
   const h=await getDocFromServer(headRef(db,uid));
   const head=h.exists()?h.data() as Head:null;
-  const legacy=await getDocFromServer(doc(db,'vaults',uid));
-  const current=head?head.token:legacy.exists()?token(legacy.data().envelope as EncryptedEnvelope):null;
+  const legacy=head?null:await getDocFromServer(doc(db,'vaults',uid));
+  const current=head?head.token:legacy?.exists()?token(legacy.data().envelope as EncryptedEnvelope):null;
   const digest=await hash(envelopeText(envelope));
   if(current===token(envelope)) {
-    const existing=head?(await readGeneration(db,uid,head.generationId,getUid)).envelope:legacy.data()!.envelope as EncryptedEnvelope;
+    const existing=head?(await readGeneration(db,uid,head.generationId,getUid)).envelope:legacy!.data()!.envelope as EncryptedEnvelope;
     if(await hash(envelopeText(existing))!==digest)throw new Error('CLOUD_CONFLICT');
     return;
   }
@@ -86,14 +99,19 @@ export async function uploadChunked(db:Firestore,uid:string,getUid:()=>string|nu
   await runTransaction(db,async tx=>{
     checkUid(uid,getUid);
     const latest=await tx.get(headRef(db,uid));
-    const old=await tx.get(doc(db,'vaults',uid));
+    const old=latest.exists()?null:await tx.get(doc(db,'vaults',uid));
     const staged=await tx.get(ref);
     const latestHead=latest.exists()?latest.data() as Head:null;
-    const latestToken=latestHead?latestHead.token:old.exists()?token(old.data().envelope as EncryptedEnvelope):null;
+    const latestToken=latestHead?latestHead.token:old?.exists()?token(old.data().envelope as EncryptedEnvelope):null;
     if(latestHead?.generationId===id && latestToken===token(envelope))return;
     if(latestToken!==expected || (latestHead?.generationId ?? null)!==(head?.generationId ?? null))throw new Error('CLOUD_CONFLICT');
     if(!staged.exists())throw new Error('CLOUD_INCOMPLETE');
+    // Preserve a pre-history legacy root before blocking legacy access to stale roots.
+    const legacyEnvelope=old?.exists()?old.data().envelope as EncryptedEnvelope:null;
+    const archive=legacyEnvelope?doc(db,'vaults',uid,'generations',await hash(JSON.stringify(legacyEnvelope))):null;
+    const archived=archive?await tx.get(archive):null;
     checkUid(uid,getUid);
+    if(archive && legacyEnvelope && !archived?.exists())tx.set(archive,{envelope:legacyEnvelope,updatedAt:serverTimestamp()});
     tx.set(headRef(db,uid),{generationId:id,vaultId:manifest.vaultId,revision:manifest.revision,token:token(envelope),updatedAt:serverTimestamp()});
   });
 }

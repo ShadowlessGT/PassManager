@@ -28,6 +28,7 @@ export function cloudFailure(error:unknown,operation:'upload'|'download'):string
  const e=error as {code?:string;message?:string};
  const code=String(e?.code??'').replace(/^firestore\//,'');
  if(e?.message==='CLOUD_TOO_LARGE')return 'Die verschlüsselte Sicherung überschreitet das Cloud-Limit. Bitte eine vollständige .parola-Datei sichern.';
+ if(e?.message==='CLOUD_BACKEND_REQUIRED')return 'Die segmentierte Cloud-Sicherung ist in dieser Version nicht vollständig konfiguriert. Lokale Daten bleiben erhalten.';
  if(e?.message==='ACCOUNT_CHANGED')return 'Konto wurde gewechselt. Bitte Vorgang erneut starten.';
  if(e?.message==='CLOUD_CONFLICT')return 'Die Cloud-Sicherung wurde inzwischen geändert. Bitte erneut prüfen.';
  if(code==='permission-denied')return 'Cloud-Zugriff verweigert. Konto, Firebase-Regeln und App Check müssen geprüft werden. Deine lokalen Daten bleiben erhalten.';

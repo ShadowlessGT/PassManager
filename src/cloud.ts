@@ -6,7 +6,7 @@ import { getFirestore, doc, getDocFromServer, deleteDoc, collection, getDocsFrom
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
-import {chunkedCloudEnabled, uploadChunked, downloadChunked, listChunkMetadataPage,downloadChunkGeneration,planChunkPrune} from './chunkedCloud';
+import {chunkedCloudEnabled, checkCloudCapacity, uploadChunked, downloadChunked, listChunkMetadataPage,downloadChunkGeneration,planChunkPrune,needsChunkMigration} from './chunkedCloud';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -21,6 +21,10 @@ const auth = app ? (typeof window==='undefined'?getAuth(app):initializeAuth(app,
 const db = app ? getFirestore(app) : null;
 
 export function cloudUid(): string | null { return auth?.currentUser?.uid ?? null; }
+export async function cloudNeedsChunkMigration(uid:string):Promise<boolean> {
+  if(!chunkedCloudEnabled || !db)return false;
+  return needsChunkMigration(db,uid,cloudUid);
+}
 export function cloudEmail(): string | null {
   return auth?.currentUser?.email ?? null;
 }
@@ -82,6 +86,7 @@ export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:st
   await auth?.authStateReady();
   const uid=requireCloudUser();
   if(uid!==expectedUid)throw new Error('ACCOUNT_CHANGED');
+  checkCloudCapacity(envelope.ciphertext.length);
   const authorizedUid=()=>isAllowed && !isAllowed()?null:cloudUid();
   if(chunkedCloudEnabled) {
     if(import.meta.env.VITE_DELETE_ACCOUNT_BACKEND!=='functions')throw new Error('CLOUD_BACKEND_REQUIRED');
@@ -134,7 +139,7 @@ export async function cloudGenerations(expectedUid:string):Promise<CloudHistoryE
   const result=await getDocsFromServer(query(collection(db!,'vaults',uid,'generations'),orderBy('updatedAt','desc'),limit(30)));
   const page=chunkedCloudEnabled?await listChunkMetadataPage(db!,uid,cloudUid):null;
   const chunks=page?.entries??[];
-  const legacy=chunkedCloudEnabled?await getDocFromServer(doc(db!,'vaults',uid)):null;
+  const legacy=chunkedCloudEnabled && !chunks.length?await getDocFromServer(doc(db!,'vaults',uid)):null;
   if(cloudUid()!==uid) throw new Error('ACCOUNT_CHANGED');
   const entries:CloudHistoryEntry[]=[
     ...chunks.map(c=>({id:'chunk:'+c.id,envelope:null,createdAt:c.createdAt})),...result.docs.map(d=>({id:d.id,envelope:d.data().envelope as EncryptedEnvelope,

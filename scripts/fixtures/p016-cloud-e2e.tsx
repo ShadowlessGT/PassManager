@@ -5,9 +5,10 @@ import {flushSync} from 'react-dom';
 import App from '../../src/App';
 import {applyLanguage} from '../../src/i18n';
 import {loadPreferences,savePreferences} from '../../src/preferences';
-import {cloudUid,cloudDownload,cloudGenerations,qaNetwork,qaAuthReady} from '../../src/cloud';
-import {deriveVaultKey,decryptVault} from '../../src/crypto';
-import {readLocalVault,readPendingCloud} from '../../src/storage';
+import {cloudUid,cloudDownload,cloudGenerations,loadCloudGeneration,qaNetwork,qaAuthReady} from '../../src/cloud';
+import {deriveVaultKey,decryptVault,encryptVault,newSalt} from '../../src/crypto';
+import {readLocalVault,readPendingCloud,createLocalVault} from '../../src/storage';
+import {newVault,blankEntry,type VaultData} from '../../src/types';
 
 const master='Synthetic P016 master 2026';
 const accountPassword='Synthetic P016 account 2026';
@@ -18,7 +19,7 @@ const button=(s:string)=>Array.from(document.querySelectorAll('button')).find(b=
 const check=(v:unknown,label:string)=>{if(!v)throw new Error(label);};
 const pause=()=>new Promise(r=>setTimeout(r,100));
 async function wait(fn:()=>unknown|Promise<unknown>,label:string) {
-  for(let i=0;i<600;i++){if(await fn())return;await pause();}
+  for(let i=0;i<1800;i++){if(await fn())return;await pause();}
   throw new Error(label);
 }
 function click(b:HTMLElement|null|undefined){check(b,'button missing');flushSync(()=>b!.click());}
@@ -69,6 +70,35 @@ async function remoteTitles(expected:string[]){
       JSON.stringify(data.entries.map(e=>e.title).sort())===JSON.stringify([...expected].sort());
   }catch{return false;}
 }
+async function seedLargeVault(){
+  const canvas=document.createElement('canvas');canvas.width=800;canvas.height=800;
+  const ctx=canvas.getContext('2d')!,image=ctx.createImageData(800,800);
+  for(let i=0;i<image.data.length;i+=65536)crypto.getRandomValues(image.data.subarray(i,Math.min(i+65536,image.data.length)));
+  for(let i=3;i<image.data.length;i+=4)image.data[i]=255;
+  ctx.putImageData(image,0,0);
+  const vault:VaultData={...newVault(),entries:[
+    {...blankEntry(),title:'Anchor',images:[canvas.toDataURL('image/png')],notes:'Synthetic attachment '.repeat(4000)},
+    {...blankEntry(),title:'Original',password:'synthetic-secret'}
+  ]};
+  const salt=newSalt(),key=await deriveVaultKey(master,salt);
+  const envelope=await encryptVault(vault,key,salt);
+  check(envelope.ciphertext.length>900000,'fixture exceeds legacy limit');
+  await createLocalVault(envelope);
+}
+async function clearGeneration(h:Awaited<ReturnType<typeof cloudGenerations>>[number]){
+  if(h.envelope)return h.envelope;
+  check(h.id.startsWith('chunk:'),'chunk history identifier');
+  return loadCloudGeneration(cloudUid()!,h.id);
+}
+function difference(a:unknown,b:unknown,path='vault'):string|null {
+  if(a===b)return null;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object')return path;
+  const left=a as Record<string,unknown>,right=b as Record<string,unknown>;
+  for(const key of new Set([...Object.keys(left),...Object.keys(right)])){
+    const diff=difference(left[key],right[key],path+'.'+key);if(diff)return diff;
+  }
+  return null;
+}
 async function run(){
   savePreferences({...loadPreferences(),language:'de'});
   applyLanguage('de');
@@ -76,6 +106,7 @@ async function run(){
     Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
     await qaNetwork(false);
   }
+  if(!phase && !sessionStorage.getItem('p016-stage'))await seedLargeVault();
   flushSync(()=>createRoot(document.getElementById('root')!).render(<App/>));
   if(phase==='restore'){
     await setup();await login(false);
@@ -85,8 +116,8 @@ async function run(){
     const history=await cloudGenerations(uid);
     let id='';
     for(const h of history){
-      if(!h.envelope)continue;
-      const clear=await decryptVault(h.envelope,await deriveVaultKey(master,h.envelope.salt));
+      const envelope=await clearGeneration(h);
+      const clear=await decryptVault(envelope,await deriveVaultKey(master,envelope.salt));
       if(clear.entries.map(e=>e.title).sort().join(',')==='Anchor,Original')id=h.id;
     }
     check(id,'historical generation present');
@@ -101,9 +132,10 @@ async function run(){
     // Compare the full decrypted vault, including entry fields, with the selected generation.
     const local=await readLocalVault();check(local,'restored local vault');
     const restored=await decryptVault(local!,await deriveVaultKey(master,local!.salt));
-    const selected=history.find(h=>h.id===id)!.envelope!;
+    const selected=await clearGeneration(history.find(h=>h.id===id)!);
     const original=await decryptVault(selected,await deriveVaultKey(master,selected.salt));
-    check(JSON.stringify(restored)===JSON.stringify(original),'full historical payload equality');
+    const diff=difference(restored,original);
+    check(!diff,'full historical payload equality '+(diff||''));
     return 'historical restore and complete payload verified';
   }
   if(sessionStorage.getItem('p016-stage')==='offline-restart'){
@@ -119,7 +151,9 @@ async function run(){
     sessionStorage.removeItem('p016-stage');
     return 'automatic online recovery verified';
   }
-  await setup();await add('Anchor');await add('Original');await login(true);
+  await setup();await login(true);
+  click(button('Jetzt sichern'));
+  await wait(()=>remoteTitles(['Anchor','Original']),'manual segmented backup');
   click(q('input[type=checkbox]') && Array.from(document.querySelectorAll('label')).find(l=>l.textContent?.includes('Automatische Cloud-Sicherung einschließlich'))?.querySelector('input'));
   await wait(()=>remoteTitles(['Anchor','Original']),'initial automatic backup');
   click(button('Tresor'));

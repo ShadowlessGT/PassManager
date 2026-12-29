@@ -1,5 +1,6 @@
 import type { EncryptedEnvelope } from './crypto';
 import type { VaultData, VaultEntry } from './types';
+import {MAX_VAULT_CIPHERTEXT} from './vaultLimits';
 
 export const PAROLA_BACKUP_FORMAT = 'parola-encrypted-v1';
 
@@ -70,7 +71,7 @@ function validateEnvelope(input: unknown): EncryptedEnvelope {
       typeof value.salt !== 'string' || typeof value.nonce !== 'string' ||
       typeof value.ciphertext !== 'string' || typeof value.updatedAt !== 'number' ||
       value.salt.length > 1024 || value.nonce.length > 1024 ||
-      value.ciphertext.length < 16 || value.ciphertext.length > 65_000_000) {
+      value.ciphertext.length < 16 || value.ciphertext.length > MAX_VAULT_CIPHERTEXT) {
     throw new Error('Unbekanntes oder beschädigtes Parola-Backup.');
   }
   return value as EncryptedEnvelope;
@@ -85,7 +86,7 @@ export function exportEncryptedBackup(envelope: EncryptedEnvelope): string {
 }
 
 export function parseEncryptedBackup(text: string): EncryptedEnvelope {
-  if (text.length > 70_000_000) throw new Error('Backup überschreitet die erlaubte Größe.');
+  if (text.length > MAX_VAULT_CIPHERTEXT+4096) throw new Error('Backup überschreitet die erlaubte Größe.');
   let json: unknown;
   try { json = JSON.parse(text); }
   catch { throw new Error('Keine gültige Parola-Backupdatei (JSON).'); }
