@@ -458,6 +458,7 @@ android/gradle-local.err
 /.env.p016-staging.local
 /dist-p016-staging/
 /tools/p016-staging-local/
+/tools/p016-production-audit-local/
 /scripts/p016-dpapi/obj/
 /scripts/p016-dpapi/bin/
 /site-dist/

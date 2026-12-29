@@ -1,6 +1,6 @@
 # P0.16 – Kontobezogene Cloud-Migration
 
-Die aktuelle Freigabeentscheidung steht in der [Staging-Qualifizierung](P0-16-V40-STAGING-QUALIFICATION.md).
+Der aktuelle Produktionsbefund und die ausstehende Freigabe stehen im [kontrollierten Rollout-Plan](P0-16-PRODUCTION-CONTROLLED-ROLLOUT.md). Die [Staging-Qualifizierung](P0-16-V40-STAGING-QUALIFICATION.md) dokumentiert den früheren Ansatz.
 
 ## Status und Freigabe
 
