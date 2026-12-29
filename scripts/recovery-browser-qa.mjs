@@ -44,6 +44,19 @@ const run=async()=>{
  check(aborted,'injected transaction abort');
  check(JSON.stringify(await readLocalVault())===JSON.stringify(env),'abort preserves active vault');
  check(await inspectLocalVault()==='existing','abort preserves valid metadata');
+ const mutateMeta=async corrupt=>{
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('passmanager-vault-v1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+   try{return await new Promise((resolve,reject)=>{const tx=db.transaction('encrypted','readwrite'),store=tx.objectStore('encrypted'),r=store.get('vault-meta:active');
+     r.onsuccess=()=>{if(corrupt){localStorage.setItem('qa-meta',JSON.stringify(r.result));store.put({...r.result,sha256:'corrupt'},'vault-meta:active');}
+       else store.put(JSON.parse(localStorage.getItem('qa-meta')),'vault-meta:active');};
+     tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);});}finally{db.close();}
+ };
+ await mutateMeta(true);
+ check(await inspectLocalVault()==='corrupt','corrupt pointer detected');
+ let blocked=false;try{await writeLocalVault(changed,env);}catch{blocked=true;}
+ check(blocked,'corrupt pointer blocks write');
+ await mutateMeta(false);
+ check(await inspectLocalVault()==='existing','metadata fixture restored');
  localStorage.setItem('qa-backup',JSON.stringify(env));
  const root=createRoot(document.getElementById('root'));flushSync(()=>root.render(<RecoveryPanel onClose={()=>{}}/>));
  click(button('Lokale Sicherungen suchen'));await wait(()=>query('select')?.options.length>=2,'snapshot and current');

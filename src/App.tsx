@@ -81,7 +81,7 @@ import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
 import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, queuePendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
-import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
+import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
@@ -424,6 +424,7 @@ export default function App() {
   const [cloudErrorSection,setCloudErrorSection] = useState<'account'|'backup'|'delete'>('account');
   const restoreOwner=useRef<string|null>(null);
   const [restoreCandidate, setRestoreCandidate] = useState<EncryptedEnvelope | null>(null);
+  const [cloudHistory,setCloudHistory]=useState<{uid:string;id:string;envelope:EncryptedEnvelope;createdAt:number}[]>([]);
   const [restorePassword, setRestorePassword] = useState('');
   const [previousBackupAvailable, setPreviousBackupAvailable] = useState(false);
   const [showAdvancedSecurity, setShowAdvancedSecurity] = useState(false);
@@ -586,7 +587,7 @@ export default function App() {
       .finally(() => setLoading(false));
     void deviceUnlockSupported().then(setDeviceSupported).catch(() => setDeviceSupported(false));
     void biometricIsEnabled().then(setDeviceEnabled).catch(() => setDeviceEnabled(false));
-    return onCloudEmailChange((email,uid)=>{if(restoreOwner.current&&restoreOwner.current!==uid){restoreOwner.current=null;setRestoreCandidate(null);setRestorePassword('');}setCloudUser(email);setCloudAccountUid(uid);setCloudAuthReady(true);});
+    return onCloudEmailChange((email,uid)=>{setCloudHistory([]);if(restoreOwner.current&&restoreOwner.current!==uid){restoreOwner.current=null;setRestoreCandidate(null);setRestorePassword('');}setCloudUser(email);setCloudAccountUid(uid);setCloudAuthReady(true);});
   }, []);
 
   useEffect(() => {
@@ -619,7 +620,7 @@ export default function App() {
     hiddenSince.current = null;
     setKey(null); setData(null); setSalt(''); setMaster(''); setConfirm('');
     setShowRecommend(false); setShowOCR(false); setShowQuickAdd(false); setNetworkPanel(null); setWifiCandidate(null); setWifiPrefill(null); ignoredWifi.current=null;
-    setShowImporter(false); setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false); setCloudLoginPassword(''); setCloudDeletePassword(''); setRestoreCandidate(null); setRestorePassword(''); restoreOwner.current=null;
+    setShowImporter(false); setShowBackupPanel(false); setShowMasterChange(false); setShowLocalSnapshots(false); setCloudLoginPassword(''); setCloudDeletePassword(''); setCloudHistory([]); setRestoreCandidate(null); setRestorePassword(''); restoreOwner.current=null;
     setPreviewImage(null); setSelectedId(null); setEditing(null); setReveal([]); setShowExtraDetails(false); setTab('vault');
     setCategoryFilter(null); setPersonFilter(null); setQuery('');
   }
@@ -1283,6 +1284,24 @@ export default function App() {
     } finally { setCloudBusy(false); }
   }
 
+  async function loadCloudHistory() {
+    const uid=cloudUid(); if(!uid||cloudBusy)return;
+    setCloudErrorSection('backup');setCloudBusy(true);setCloudError('');
+    try {
+      const history=await cloudGenerations(uid);
+      if(cloudUid()!==uid || !dataRef.current)return;
+      setCloudHistory(history.map(item=>({...item,uid})));
+      if(!history.length)setNotice('Keine historischen Cloud-Sicherungen gefunden.');
+    } catch(error) {setCloudError(cloudFailure(error,'download'));}
+    finally {setCloudBusy(false);}
+  }
+
+  function selectCloudHistory(id:string) {
+    const item=cloudHistory.find(x=>x.id===id&&x.uid===cloudUid());
+    if(!item)return;
+    restoreOwner.current=item.uid;setRestorePassword('');setRestoreSettings(true);setRestoreCandidate(item.envelope);
+  }
+
   async function confirmCloudRestore(event: FormEvent) {
     event.preventDefault();
     if (!restoreCandidate || cloudBusy) return;
@@ -1579,6 +1598,10 @@ export default function App() {
                   <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. Große Tresore können das Cloud-Limit überschreiten. Sichere dann zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
                   <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>
+                  {cloudAccountUid&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>
+                    {cloudHistory.length>0&&<label>Historischer Sicherungsstand<select value="" onChange={e=>selectCloudHistory(e.target.value)}>
+                      <option value="">Stand auswählen</option>{cloudHistory.filter(x=>x.uid===cloudAccountUid).map(x=><option key={x.id} value={x.id}>{x.createdAt?new Date(x.createdAt).toLocaleString():'Datum unbekannt'} · {x.id.slice(0,8)}</option>)}
+                    </select></label>}</>}
                   {!cloudAccountUid&&<p className="settings-note">Für die Parola-Cloud zuerst oben anmelden.</p>}
                 </>:<>
                   <label>Dateiformat<select value={backupFormat} disabled={cloudBusy} onChange={e=>setBackupFormat(e.target.value as typeof backupFormat)}>
