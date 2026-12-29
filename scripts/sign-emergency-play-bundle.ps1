@@ -17,6 +17,7 @@ if ($data.format -ne 1 -or $data.alias -ne 'parola' -or
     -not (Test-Path -LiteralPath $data.keyStore)) { throw 'Unexpected upload identity.' }
 $dest = Join-Path (Split-Path -Parent $source) ('parola-emergency-upload-' + [guid]::NewGuid().ToString('N') + '.aab')
 $b1 = [IntPtr]::Zero; $b2 = [IntPtr]::Zero
+$previousPreference = $ErrorActionPreference
 try {
     $store = ConvertTo-SecureString $data.storePasswordDPAPI
     $key = ConvertTo-SecureString $data.keyPasswordDPAPI
@@ -24,6 +25,9 @@ try {
     $b2 = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($key)
     $env:PAROLA_EMERGENCY_STORE = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b1)
     $env:PAROLA_EMERGENCY_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b2)
+    # Native tools may write informational warnings to stderr in Windows PowerShell.
+    # Their exit codes and the resulting certificate are checked below.
+    $ErrorActionPreference = 'Continue'
     & $jarsigner -keystore $data.keyStore -storepass:env PAROLA_EMERGENCY_STORE -keypass:env PAROLA_EMERGENCY_KEY -digestalg SHA-256 -sigalg SHA256withRSA -signedjar $dest $source parola | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Upload signing failed.' }
     & $jarsigner -verify $dest | Out-Null
@@ -38,6 +42,7 @@ try {
     Write-Output ('SHA256=' + (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash)
     Write-Output 'This upload signature cannot directly update the Play-installed APK.'
 } finally {
+    $ErrorActionPreference = $previousPreference
     Remove-Item Env:PAROLA_EMERGENCY_STORE,Env:PAROLA_EMERGENCY_KEY -ErrorAction SilentlyContinue
     if ($b1 -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b1) }
     if ($b2 -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b2) }

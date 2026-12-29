@@ -59,9 +59,17 @@ $pointer = [IntPtr]::Zero
 try {
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($store)
     $env:PAROLA_VERIFY_STORE = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-    $certificate = @(& $keytool -list -v -keystore $KeyStore -alias parola -storepass:env PAROLA_VERIFY_STORE 2>&1) -join "`n"
-    if ($LASTEXITCODE -ne 0 -or $certificate -notmatch 'A8:A4:69:04:0A:76:7D:A4:F3:0A:F2:AF:7C:FB:01:36:BE:8E:AF:28:33:13:3D:8B:04:47:10:0C:1F:CD:3E:43') {
-        throw 'Keystore password or upload certificate verification failed.'
+    # Windows PowerShell 5 treats keytool's informational stderr warnings as errors
+    # with ErrorActionPreference=Stop. Check the native exit code explicitly.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $certificate = @(& $keytool -list -v -keystore $KeyStore -alias parola -storepass:env PAROLA_VERIFY_STORE 2>&1) -join "`n"
+        $keytoolExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($keytoolExit -ne 0) { throw 'SIGN_STORE_ACCESS' }
+    if ($certificate -notmatch 'A8:A4:69:04:0A:76:7D:A4:F3:0A:F2:AF:7C:FB:01:36:BE:8E:AF:28:33:13:3D:8B:04:47:10:0C:1F:CD:3E:43') {
+        throw 'SIGN_CERT_MISMATCH'
     }
     $record = @{
         format = 1
