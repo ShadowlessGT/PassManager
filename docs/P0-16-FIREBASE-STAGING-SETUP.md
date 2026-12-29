@@ -26,7 +26,7 @@
 | Bilder und Anhänge | PNG vollständig verglichen. Separate beliebige Dateianhänge sind im aktuellen Tresormodell nicht definiert und damit nicht verifiziert. |
 | AAB | Vorhandenes signiertes V40-AAB mit SHA-256 `af77c2b47957155bf9ab57469a63f1a664b93ceea88a09b171e33ddfc3c4b568` geprüft. JAR, ZIP, Upload-Zertifikat `541D17691DE2793AB4370B829B014B9A73AF8506`, V40-Marker und 35 Webdateien bestanden. Keine lokale Staging-ID, kein Staging-App-ID/API-Key im AAB. Keine neue Android-Signierung. |
 
-Ausgangspunkt war `d1c4ffb`. App- und Android-Quellcode blieben unverändert. Die Webdateien wurden erneut mit dem Produktionsbuild verglichen. Das AAB enthält keinen signierten Git-Herkunftsnachweis für den nativen Teil. Das Upload-Zertifikat belegt keine aktuelle Play-App-Signatur.
+Ausgangspunkt war `d1c4ffb`. Einrichtung und Tests sind in `057b301` dokumentiert. App- und Android-Quellcode blieben unverändert. Die Webdateien wurden erneut mit dem Produktionsbuild verglichen. Das AAB enthält keinen signierten Git-Herkunftsnachweis für den nativen Teil. Das Upload-Zertifikat belegt keine aktuelle Play-App-Signatur.
 
 ## Trennung und Betrieb
 
