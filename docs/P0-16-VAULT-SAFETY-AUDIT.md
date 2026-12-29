@@ -1,5 +1,7 @@
 # P0.16 Sicherheitsbestand
 
+Historischer Ausgangsstand. Die aktuelle Bewertung mit Tests, Restrisiken und Commit-IDs steht in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Eine Produktionsfreigabe liegt weiterhin nicht vor.
+
 Stand d428f94, main. Grundlage sind Quellcode und P0.1–P0.15-Berichte. Die Produktionsursache ist unbekannt, die riskanten Pfade sind in P0.15 dokumentiert. Keine Produktionsänderungen oder Geräteinstallationen.
 
 | Schutzmaßnahme | Implementiert | Getestet | Produktionsreif | Offene Risiken |

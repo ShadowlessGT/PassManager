@@ -1,5 +1,7 @@
 # P0.16 Sicherheitsabnahme
 
+**Aktueller Status offen.** Die vollständige, fortlaufende Bewertung steht in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Die nachfolgenden Angaben dokumentieren den früheren internen Teststand 39. Es wurde kein neuer Release veröffentlicht.
+
 Produktionsabnahme gesperrt. Die Implementierung ist noch nicht produktionsreif. Ausschließlich der interne Testrelease 39 wurde freigegeben. Öffentlicher Play-Release, OTA und Änderungen an produktiven Regeln oder Infrastruktur bleiben gesperrt.
 
 Geprüft wurden TypeScript-Build, synthetische Storage- und Importtests, Firestore-Regeln sowie Upload-Idempotenz im Demo-Emulator und der Android-Debug-Build mit JVM-Tests. Ein zunächst fehlgeschlagener Test verglich Objektreferenzen statt Inhalte und wurde korrigiert.

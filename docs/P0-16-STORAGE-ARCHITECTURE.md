@@ -1,5 +1,7 @@
 # P0.16 Speicherarchitektur
 
+Aktueller Nachweis in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Vor dem Fortschreiben wird der aktive Digest geprüft. Native Kopien reservieren freien Speicher und synchronisieren den Dateideskriptor vor der Bestätigung. Eine automatische Löschung historischer Generationen bleibt gesperrt.
+
 IndexedDB-Lesezugriffe brechen eine unerwartete Neuanlage ab. Die Einrichtung prüft vorhandene lokale Kopien und bei angemeldeter Sitzung den Cloud-Stand. Fehler bleiben Fehler. Schreibvorgänge erfordern die erwartete vorherige Revision.
 
 Ein lokaler Schreibvorgang prüft den neuen verschlüsselten Inhalt, schreibt auf Android zunächst eine separate AtomicFile-Kopie und speichert anschließend Generation, Metadaten, Vorgänger und aktiven Stand gemeinsam in einer IndexedDB-Transaktion. Metadaten enthalten UUIDs, Revision, Vorgänger, Format und SHA-256. Der Digest erkennt inkonsistente Metadaten und ersetzt keine AES-GCM-Authentifizierung. Eine konkurrierende Änderung kann eine zusätzliche, nicht aktivierte native Kopie hinterlassen. Auch sie bleibt zur Prüfung erhalten.

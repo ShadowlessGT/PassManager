@@ -1,5 +1,11 @@
 # P0.16 Automatische Cloud-Sicherung
 
+Aktueller Stand und offene Nachweise stehen in der [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Frühere Aussagen zu unveränderten Regeln und fehlender Segmentierung beschreiben den ursprünglichen Stand.
+
+Der Vordergrund-Worker prüft WLAN, Konto und Einwilligung. Nach einem Passwortwechsel wird der verschlüsselte Auftrag gemeinsam mit der lokalen Revision gespeichert. Bei einer ausdrücklich gewählten Wiederherstellung wird die automatische Sicherung pausiert. Bereits laufende Netzwerkrequests können nicht zurückgerufen werden.
+
+Der standardmäßig deaktivierte Chunk-Kandidat prüft SHA-256, unveränderliche Teile und den revisionsgebundenen Zeiger. Der Emulator prüft Migration, konkurrierende Geräte, Abbruch und Entschlüsselung großer synthetischer Tresore. Die Regeln und das Backend sind ausschließlich Quellcode. Für spätere Freigabe sind vollständige serverseitige Validierung, Ressourcenlimits und Kontolöschung gesondert zu prüfen.
+
 Die Funktion erfordert eine erneute ausdrückliche Einwilligung für vollständige Sicherungen einschließlich Bildern. Bereits vorhandene ältere Aktivierungen gelten ohne diese Einwilligung als deaktiviert. Ausschließlich lokal verschlüsselte Envelopes werden zusammen mit UID und erwarteter Cloud-Revision im lokalen Transaktions-Outbox-Eintrag vorgemerkt.
 
 Der Vordergrundprozess prüft die Warteschlange beim Start, bei Online-Ereignissen und regelmäßig. Er prüft UID und Revision, lädt transaktional hoch und liest vom Server zur Bestätigung zurück. Ein wiederholter identischer Upload ist idempotent. Bei Konflikt bleibt der Auftrag erhalten. Bei Kontowechsel erfolgt kein Upload für das alte Konto. Leere Tresore werden nicht automatisch hochgeladen. Ein neuerer lokaler Auftrag kann einen älteren zusammenfassen.

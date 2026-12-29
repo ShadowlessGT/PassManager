@@ -1,5 +1,9 @@
 # P0.16 Ausfalltest-Matrix
 
+Die [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md) enthält den aktuellen Stand. Die nachfolgenden älteren Bewertungen beziehen sich auf die damaligen Testläufe.
+
+Neu geprüft wurden ein echter IndexedDB-Transaktionsabbruch, ein beschädigter aktiver Zeiger, ein unterbrochener nativer Kopiervorgang sowie ein abgebrochener Cloud-Upload. Der Firestore-Emulator prüfte zwei konkurrierende Geräte, alte Schreibpfade und einen großen verschlüsselten Rundlauf. Diese Tests simulieren keinen physischen Stromausfall.
+
 | Bereich | Nachweis | Stand |
 |---|---|---|
 | Lesen, leer, beschädigt, Recovery | IndexedDB-Testdouble und Regression | Geprüft |

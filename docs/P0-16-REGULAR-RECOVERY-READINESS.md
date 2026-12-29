@@ -1,5 +1,7 @@
 # Reguläre App und Wiederherstellung
 
+Die nachfolgenden Release- und Testangaben sind historisch. Den aktuellen Quellcode- und Prüfstand enthält die [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md). Version 39 wurde im Rahmen dieser Fortsetzung nicht erneut veröffentlicht. Der persönliche Import wurde nicht verifiziert.
+
 Version 39 startet regulär. Der native forensische Zugriff ist über die Wiederherstellungsansicht optional erreichbar. Der bestehende PasswordSafe-Import bleibt verfügbar. Bei expliziter Aktivierung eines entschlüsselten Kandidaten wird der bisherige Stand vorher als verschlüsselte Kopie gesichert. Ein Export allein aktiviert keinen Kandidaten.
 
 ## Nachweise
