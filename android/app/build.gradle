@@ -43,6 +43,17 @@ android {
 }
 
 androidComponents {
+    // Isolated emulator upgrade simulations only. Never affects release artifacts.
+    onVariants(selector().withBuildType("debug")) { variant ->
+        if (project.hasProperty('p016UpgradeTestVersion')) {
+            def code = Integer.parseInt(project.property('p016UpgradeTestVersion').toString())
+            if (!(code in [37, 39, 40])) throw new GradleException('Invalid synthetic version')
+            variant.outputs.each { output ->
+                output.versionCode.set(code)
+                output.versionName.set("synthetic-v${code}")
+            }
+        }
+    }
     onVariants(selector().withBuildType("syntheticEmergency")) { variant ->
         variant.outputs.each { output ->
             output.versionCode.set(38)

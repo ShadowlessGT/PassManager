@@ -16,7 +16,7 @@ import org.json.JSONObject;
 public class ForensicFixtureActivity extends Activity {
     private WebView web;
     private TextView label;
-    private String envelope(String content,byte[] salt,byte[] key) throws Exception {
+    static String envelope(String content,byte[] salt,byte[] key) throws Exception {
         byte[] nonce=new byte[12];new SecureRandom().nextBytes(nonce);
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,new javax.crypto.spec.SecretKeySpec(key,"AES"),new GCMParameterSpec(128,nonce));

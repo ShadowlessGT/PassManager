@@ -84,6 +84,10 @@ export async function uploadChunked(db:Firestore,uid:string,getUid:()=>string|nu
     updatedAt:envelope.updatedAt,parts:Math.ceil(envelope.ciphertext.length/PART_SIZE),digest,
     vaultId:head?.vaultId ?? crypto.randomUUID(),revision:(head?.revision ?? 0)+1,previous:head?.generationId ?? null,deviceId};
   const id=await hash(manifestText(manifest));
+  const staging=doc(db,'vaults',uid,'chunkStaging',id);
+  const lease=await getDocFromServer(staging);
+  if(!lease.exists())await setDoc(staging,{state:'uploading',createdAt:serverTimestamp()});
+  else if(lease.data().state!=='uploading')throw new Error('CLOUD_CONFLICT');
   // A unique manifest ID also namespaces the parts. Retries reuse only identical immutable parts.
   for(let i=0;i<manifest.parts;i++) {
     checkUid(uid,getUid);
@@ -101,17 +105,19 @@ export async function uploadChunked(db:Firestore,uid:string,getUid:()=>string|nu
     const latest=await tx.get(headRef(db,uid));
     const old=latest.exists()?null:await tx.get(doc(db,'vaults',uid));
     const staged=await tx.get(ref);
+    const lease=await tx.get(staging);
     const latestHead=latest.exists()?latest.data() as Head:null;
     const latestToken=latestHead?latestHead.token:old?.exists()?token(old.data().envelope as EncryptedEnvelope):null;
     if(latestHead?.generationId===id && latestToken===token(envelope))return;
     if(latestToken!==expected || (latestHead?.generationId ?? null)!==(head?.generationId ?? null))throw new Error('CLOUD_CONFLICT');
-    if(!staged.exists())throw new Error('CLOUD_INCOMPLETE');
+    if(!staged.exists() || !lease.exists() || lease.data().state!=='uploading')throw new Error('CLOUD_INCOMPLETE');
     // Preserve a pre-history legacy root before blocking legacy access to stale roots.
     const legacyEnvelope=old?.exists()?old.data().envelope as EncryptedEnvelope:null;
     const archive=legacyEnvelope?doc(db,'vaults',uid,'generations',await hash(JSON.stringify(legacyEnvelope))):null;
     const archived=archive?await tx.get(archive):null;
     checkUid(uid,getUid);
     if(archive && legacyEnvelope && !archived?.exists())tx.set(archive,{envelope:legacyEnvelope,updatedAt:serverTimestamp()});
+    tx.update(staging,{state:'committed'});
     tx.set(headRef(db,uid),{generationId:id,vaultId:manifest.vaultId,revision:manifest.revision,token:token(envelope),updatedAt:serverTimestamp()});
   });
 }

@@ -1,0 +1,17 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "chunkStaging",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "state", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "parts", "fieldPath": "data", "indexes": [] },
+    { "collectionGroup": "vaults", "fieldPath": "envelope.ciphertext", "indexes": [] },
+    { "collectionGroup": "generations", "fieldPath": "envelope.ciphertext", "indexes": [] }
+  ]
+}

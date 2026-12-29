@@ -9,6 +9,13 @@ const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestor
 initializeApp();
 const store = getFirestore();
 const {pruneChunkGeneration}=require('./chunkRetention');
+const {cleanupOwnChunkStaging}=require('./chunkStagingCleanup');
+exports.cleanupOwnChunkStaging=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:120},async request=>{
+  const uid=requireUser(request);
+  if(request.data?.uid!==uid)throw new HttpsError('permission-denied','Konto wurde gewechselt.');
+  try{return await cleanupOwnChunkStaging(store,uid);}
+  catch{throw new HttpsError('failed-precondition','Zwischenstände konnten nicht sicher bereinigt werden.');}
+});
 // Disabled in clients until this callable and matching rules are deployed.
 exports.pruneOwnChunkGeneration=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:300},async request=>{
   if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');

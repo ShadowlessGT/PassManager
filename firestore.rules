@@ -8,6 +8,7 @@ service cloud.firestore {
       let versionKeys=['vaultId','revision','previousRevision','deviceId'];
       let existsBefore=exists(/databases/$(database)/documents/vaults/$(uid));
       return (!existsBefore && !n.keys().hasAny(versionKeys))
+        || (existsBefore && !resource.data.keys().hasAny(versionKeys) && !n.keys().hasAny(versionKeys))
         || (n.keys().hasAll(versionKeys)
           && n.vaultId is string && n.vaultId.size()>0 && n.vaultId.size()<=64
           && n.deviceId is string && n.deviceId.size()>0 && n.deviceId.size()<=64
@@ -79,23 +80,42 @@ service cloud.firestore {
     match /vaults/{uid}/chunkHeads/{head} {
       allow read: if owner(uid);
       allow create: if owner(uid) && head == 'current' && validChunkHead(uid)
+        && getAfter(/databases/$(database)/documents/vaults/$(uid)/chunkStaging/$(request.resource.data.generationId)).data.state == 'committed'
         && request.resource.data.revision == 1
         && get(/databases/$(database)/documents/vaults/$(uid)/chunkGenerations/$(request.resource.data.generationId)).data.previous == null;
       allow update: if owner(uid) && head == 'current' && validChunkHead(uid)
+        && getAfter(/databases/$(database)/documents/vaults/$(uid)/chunkStaging/$(request.resource.data.generationId)).data.state == 'committed'
         && request.resource.data.vaultId == resource.data.vaultId
         && request.resource.data.revision == resource.data.revision + 1
         && get(/databases/$(database)/documents/vaults/$(uid)/chunkGenerations/$(request.resource.data.generationId)).data.previous == resource.data.generationId;
       allow delete: if false;
     }
+    // The activation transaction commits the staging lease together with the head.
+    // Only the trusted cleanup function can mark an abandoned lease for deletion.
+    match /vaults/{uid}/chunkStaging/{generation} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && generation.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['state','createdAt'])
+        && request.resource.data.state == 'uploading'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner(uid) && resource.data.state == 'uploading'
+        && request.resource.data.keys().hasOnly(['state','createdAt'])
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.state == 'committed'
+        && getAfter(/databases/$(database)/documents/vaults/$(uid)/chunkHeads/current).data.generationId == generation;
+      allow delete: if false;
+    }
     match /vaults/{uid}/chunkGenerations/{generation} {
       allow read: if owner(uid);
       allow create: if owner(uid) && generation.matches('^[a-f0-9]{64}$')
+        && get(/databases/$(database)/documents/vaults/$(uid)/chunkStaging/$(generation)).data.state == 'uploading'
         && request.resource.data.keys().hasOnly(['format','iterations','salt','nonce','updatedAt','parts','digest','vaultId','revision','previous','deviceId'])
         && request.resource.data.format == 'parola-chunks-v1' && request.resource.data.iterations == 600000
         && request.resource.data.salt is string && request.resource.data.salt.size() == 24
         && request.resource.data.nonce is string && request.resource.data.nonce.size() == 16
         && request.resource.data.updatedAt is int && request.resource.data.updatedAt > 0
         && request.resource.data.parts is int && request.resource.data.parts >= 1 && request.resource.data.parts <= 256
+        && exists(/databases/$(database)/documents/vaults/$(uid)/chunkGenerations/$(generation)/parts/$(string(request.resource.data.parts - 1)))
         && request.resource.data.digest is string && request.resource.data.digest.matches('^[a-f0-9]{64}$')
         && request.resource.data.vaultId is string && request.resource.data.vaultId.size() <= 64
         && request.resource.data.deviceId is string && request.resource.data.deviceId.size() <= 64
@@ -105,6 +125,9 @@ service cloud.firestore {
       match /parts/{part} {
         allow read: if owner(uid);
         allow create: if owner(uid) && part.matches('^[0-9]{1,3}$')
+          && int(part) >= 0 && int(part) < 256 && part == string(int(part))
+          && (part == '0' || exists(/databases/$(database)/documents/vaults/$(uid)/chunkGenerations/$(generation)/parts/$(string(int(part) - 1))))
+          && get(/databases/$(database)/documents/vaults/$(uid)/chunkStaging/$(generation)).data.state == 'uploading'
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is string && request.resource.data.data.size() > 0
           && request.resource.data.data.size() <= 300000;

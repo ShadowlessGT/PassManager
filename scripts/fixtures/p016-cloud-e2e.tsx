@@ -152,8 +152,16 @@ async function run(){
     return 'automatic online recovery verified';
   }
   await setup();await login(true);
+  let consentPrompts=0;
+  window.confirm=()=>{consentPrompts++;return false;};
+  click(button('Jetzt sichern'));
+  await wait(()=>consentPrompts===1,'explicit compatibility consent');
+  check(!await cloudDownload(cloudUid()!),'cancelled migration must not upload');
+  window.confirm=()=>{consentPrompts++;return true;};
+  await wait(()=>button('Jetzt sichern') && !button('Jetzt sichern')?.hasAttribute('disabled'),'upload available');
   click(button('Jetzt sichern'));
   await wait(()=>remoteTitles(['Anchor','Original']),'manual segmented backup');
+  check(consentPrompts===2,'confirmed compatibility once');
   click(q('input[type=checkbox]') && Array.from(document.querySelectorAll('label')).find(l=>l.textContent?.includes('Automatische Cloud-Sicherung einschließlich'))?.querySelector('input'));
   await wait(()=>remoteTitles(['Anchor','Original']),'initial automatic backup');
   click(button('Tresor'));
@@ -166,6 +174,24 @@ async function run(){
   const title=Array.from(document.querySelectorAll('input')).find(i=>i.value==='Original');
   fill(title??null,'Edited');click(q('button[type=submit]'));
   await wait(()=>remoteTitles(['Anchor','Edited']),'automatic edit backup');
+  const grant=await fetch('/synthetic-grant',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({uid:cloudUid()})});
+  check(grant.ok,'synthetic Ultra grant');
+  window.dispatchEvent(new Event('parola-license-changed'));
+  click(card('Edited')?.querySelector('[aria-label="Details"]'));
+  await wait(()=>button('Bearbeiten'),'image edit details');
+  click(button('Bearbeiten'));
+  await wait(()=>q('[aria-label="Bild hinzufügen"]'),'authorized image editor');
+  const imageInput=q('input[type=file][accept*="image"]') as HTMLInputElement;
+  const imageBytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII='),c=>c.charCodeAt(0));
+  const files=new DataTransfer();files.items.add(new File([imageBytes],'synthetic.png',{type:'image/png'}));
+  flushSync(()=>{imageInput.files=files.files;imageInput.dispatchEvent(new Event('change',{bubbles:true}));});
+  await wait(()=>q('img[alt="Gespeichertes Bild 1"]'),'image added to draft');
+  click(q('button[type=submit]'));
+  await wait(async()=>{
+    const env=await cloudDownload(cloudUid()!);if(!env)return false;
+    const clear=await decryptVault(env,await deriveVaultKey(master,env.salt));
+    return clear.entries.find(e=>e.title==='Edited')?.images.length===1;
+  },'automatic image backup');
   await add('DeleteMe');
   await wait(()=>remoteTitles(['Anchor','Edited','DeleteMe']),'automatic add backup');
   click(card('DeleteMe')?.querySelector('[aria-label="Details"]'));

@@ -2,6 +2,7 @@ import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
 import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
 import {checkCloudCapacity,chunkedCloudEnabled} from './chunkedCloud';
+import {estimateCloudCost} from './cloudEstimate';
 import {maintainLocalRetention} from './vaultRetention';
 import {syncPendingCloud,sameEncryptedEnvelope} from './cloudSync';
 import { inspectLocalVault } from './storage';
@@ -83,7 +84,7 @@ import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
 import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, queuePendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
-import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, onCloudEmailChange } from './cloud';
+import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, confirmChunkCloudCompatibility, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
@@ -1216,12 +1217,14 @@ export default function App() {
         let matches=false;
         try {matches=JSON.stringify(await decryptVault(remote,key))===JSON.stringify(payload);}catch{/* Require review. */}
         if(!matches)throw new Error('Vorhandene Cloud-Sicherung zuerst prüfen.');
+        if(!confirmChunkCloudCompatibility(uid))return;
         writeCloudState(uid,verifiedCloudState(remote,latest.entries.length,false));
         if(await cloudNeedsChunkMigration(uid)) {
           await queuePendingCloud({uid,envelope,expectedRevision:vaultRevision(remote),count:latest.entries.length,sourceNonce:local.nonce});
         }
       } else {
         if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+        if(!confirmChunkCloudCompatibility(uid))return;
         await queuePendingCloud({uid,envelope,expectedRevision:null,count:latest.entries.length,sourceNonce:local.nonce});
       }
       if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
@@ -1251,6 +1254,7 @@ export default function App() {
           const old=await decryptVault(previous,key);
           same=JSON.stringify(old)===JSON.stringify(payload);
           if(same && !await cloudNeedsChunkMigration(uid)){
+            if(!confirmChunkCloudCompatibility(uid))return;
             writeCloudState(uid,verifiedCloudState(previous,latest.entries.length,readCloudState(uid).enabled));
             setBackupStatusVersion(v=>v+1);
             setNotice('Die Cloud-Sicherung ist bereits aktuell.');return;
@@ -1259,6 +1263,7 @@ export default function App() {
         if(!same && !window.confirm('Vorhandene Cloud-Sicherung durch diesen vollständigen Tresor einschließlich Bildern ersetzen? Änderungen anderer Geräte werden nicht zusammengeführt. Die vorherige Cloud-Generation bleibt erhalten.'))return;
       }
       if(!dataRef.current||cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+      if(!confirmChunkCloudCompatibility(uid))return;
       await cloudUpload(stored,vaultRevision(previous),uid);
       const verified=await cloudDownload(uid);
       if(!verified || !sameEncryptedEnvelope(verified,stored)) throw new Error('Cloud verification failed');
@@ -1375,6 +1380,11 @@ export default function App() {
   const entries = data ? entriesAt(data,'active') : [];
   const categories = useMemo(() => data ? categoriesForVault(data) : [], [data]);
   const securitySummary=useMemo(()=>data?calculatePasswordSecurity(data):null,[data]);
+  const cloudEstimate=useMemo(()=>{
+    if(!data || !chunkedCloudEnabled || tab!=='account' || backupTarget!=='cloud')return null;
+    try{return estimateCloudCost(new TextEncoder().encode(JSON.stringify(backupData(data,preferences,true))).length);}
+    catch{return null;}
+  },[data,preferences,tab,backupTarget]);
   const simple = preferences.mode === 'simple';
   const selectedAppearance = resolveAppearance(preferences.appearance, systemDark);
   const people = useMemo(() => [...new Set(entries.map(item => item.person).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de')), [data]);
@@ -1615,6 +1625,9 @@ export default function App() {
                 {backupTarget==='cloud'?<>
                   <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. {chunkedCloudEnabled?'Das segmentierte Format erlaubt bis zu 76.800.000 Base64-Zeichen Ciphertext.':'Das Dokumentformat erlaubt weniger als 900.000 Base64-Zeichen Ciphertext.'} Sichere bei Überschreitung zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
+                  {cloudEstimate&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
+                    {!cloudEstimate.fits?' Die Cloud-Grenze ist überschritten.':` Geschätzte Infrastrukturkosten in Frankfurt etwa ${cloudEstimate.monthlyUsd.toLocaleString('de-DE',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4})} pro Monat bei 30 Änderungen und 50 gespeicherten Generationen.`}
+                    {' '}Modell ohne Freikontingente, Steuern oder Rabatte. Tatsächliche Kosten können abweichen.</p>}
                   <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>
                   {cloudAccountUid&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>
                     {cloudHistory.length>0&&<label>Historischer Sicherungsstand<select value="" onChange={e=>selectCloudHistory(e.target.value)}>

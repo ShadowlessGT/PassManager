@@ -44,6 +44,19 @@ export async function qaAuthReady(){await auth!.authStateReady();}
   // Separate Edge user-data directories provide independent app installations.
   server=createServer((req,res)=>{
     const path=new URL(req.url,'http://127.0.0.1').pathname;
+    if(path==='/synthetic-grant' && req.method==='POST'){
+      let body='';req.on('data',c=>body+=c);req.on('end',async()=>{
+        try{
+          const uid=JSON.parse(body).uid;
+          if(typeof uid!=='string'||!/^[-_a-zA-Z0-9]{20,128}$/.test(uid))throw Error();
+          const r=await fetch('http://127.0.0.1:8189/v1/projects/demo-parola-p016-e2e/databases/(default)/documents/accessEntitlements/'+uid,{
+            method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},
+            body:JSON.stringify({fields:{tier:{stringValue:'pro'},source:{stringValue:'admin_gift'},expiresAt:{nullValue:null}}})
+          });
+          res.writeHead(r.ok?200:500);res.end();
+        }catch{res.writeHead(500);res.end();}
+      });return;
+    }
     if(path==='/'){
       res.writeHead(302,{location:'/'+entry});res.end();return;
     }

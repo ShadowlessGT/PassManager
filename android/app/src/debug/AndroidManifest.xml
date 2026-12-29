@@ -2,6 +2,7 @@
     <application android:usesCleartextTraffic="true">
         <!-- Synthetic fixture, available only in debug builds on the test emulator. -->
         <activity android:name=".ForensicFixtureActivity" android:exported="true" />
+        <activity android:name=".UpgradeFixtureActivity" android:exported="true" />
         <activity android:name=".StorageFaultFixtureActivity" android:exported="true" />
         <activity android:name=".OtaFixtureActivity" android:exported="true" />
         <activity android:name=".SignedOtaFixtureActivity" android:exported="true" />

@@ -44,6 +44,12 @@ try {
   await assert.rejects(downloadChunked(chunksDb,'chunks-owner',()=> 'other'),/ACCOUNT_CHANGED/);
   assert.equal((await listChunked(chunksDb,'chunks-owner',()=> 'chunks-owner')).length,2);
   const head=(await getDoc(doc(chunksDb,'vaults','chunks-owner','chunkHeads','current'))).data();
+  const incomplete='a'.repeat(64), base=doc(chunksDb,'vaults','chunks-owner','chunkStaging',incomplete);
+  await assertSucceeds(setDoc(base,{state:'uploading',createdAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',incomplete,'parts','1'),{data:'AAAA'}));
+  await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',incomplete,'parts','00'),{data:'AAAA'}));
+  const exampleManifest=(await getDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',head.generationId))).data();
+  await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',incomplete),exampleManifest));
   await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner'),{envelope:envelope(),updatedAt:serverTimestamp()}));
   await assertFails(setDoc(doc(chunksDb,'vaults','chunks-owner','chunkGenerations',head.generationId,'parts','0'),{data:'X'}));
   await assertFails(getDoc(doc(stranger,'vaults','chunks-owner','chunkHeads','current')));
@@ -51,9 +57,11 @@ try {
   const migratedDb=env.authenticatedContext('legacy-owner').firestore();
   const legacy=envelope(), upgrade={...envelope(),nonce:'F'.repeat(16)};
   await setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()});
+  await assertSucceeds(setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()}));
   assert.equal(await needsChunkMigration(migratedDb,'legacy-owner',()=> 'legacy-owner'),true);
   await uploadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner',upgrade,rev(legacy),'device-a');
   assert.equal(await needsChunkMigration(migratedDb,'legacy-owner',()=> 'legacy-owner'),false);
+  await assertFails(setDoc(doc(migratedDb,'vaults','legacy-owner'),{envelope:legacy,updatedAt:serverTimestamp()}));
   assert.deepEqual(await downloadChunked(migratedDb,'legacy-owner',()=> 'legacy-owner'),upgrade);
   await assertFails(getDoc(doc(migratedDb,'vaults','legacy-owner')));
   // The original root is archived before legacy reads are blocked.
@@ -104,6 +112,20 @@ try {
     const plan=await planChunkPrune(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner',key,salt);
     assert.ok(plan);
     const admin=adminFirestore(retentionApp);
+    const {cleanupOwnChunkStaging}=pruneRequire('./chunkStagingCleanup');
+    const orphan='a'.repeat(64),owner='chunk-retention-owner';
+    const stage=doc(chunkDb,'vaults',owner,'chunkStaging',orphan);
+    await setDoc(stage,{state:'uploading',createdAt:serverTimestamp()});
+    await setDoc(doc(chunkDb,'vaults',owner,'chunkGenerations',orphan,'parts','0'),{data:'synthetic'});
+    await admin.doc('vaults/'+owner+'/chunkStaging/'+orphan).update({
+      createdAt:pruneRequire('firebase-admin/firestore').Timestamp.fromMillis(Date.now()-49*3600000)
+    });
+    assert.equal((await cleanupOwnChunkStaging(admin,owner)).cleaned,1);
+    assert.equal((await admin.doc('vaults/'+owner+'/chunkStaging/'+orphan).get()).exists,false);
+    assert.equal((await admin.doc('vaults/'+owner+'/chunkGenerations/'+orphan).collection('parts').get()).size,0);
+    await assert.rejects(cleanupOwnChunkStaging(admin,owner),/RATE_LIMITED/);
+    const activeStage=await admin.doc('vaults/'+owner+'/chunkStaging/'+plan.head).get();
+    assert.equal(activeStage.data().state,'committed');
     await assert.rejects(pruneChunkGeneration(admin,'chunk-retention-owner',{...plan,target:plan.head}));
     await assert.rejects(pruneChunkGeneration(admin,'other-owner',plan));
     const result=await pruneChunkGeneration(admin,'chunk-retention-owner',plan);
