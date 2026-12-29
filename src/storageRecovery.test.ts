@@ -91,3 +91,25 @@ describe('storage recovery safety',()=>{
    expect(await inspectLocalVault()).toBe('recovery');
  });
 });
+
+describe('durable vault revisions',()=>{
+ it('preserves the previous encrypted revision on every write',async()=>{
+   const records=database({current:env(1)});
+   await writeLocalVault(env(2),env(1));
+   expect(records.get('current')).toEqual(env(2));
+   expect([...records.entries()].filter(([k])=>k.startsWith('recovery:')).map(([,v])=>v)).toEqual([env(1)]);
+ });
+ it('rejects writes without an expected revision',async()=>{
+   const records=database({current:env(1)});
+   await expect(writeLocalVault(env(2))).rejects.toThrow();
+   expect(records.get('current')).toEqual(env(1));
+ });
+ it('preserves earlier password generations during rotation',async()=>{
+   const {replaceVaultAfterPasswordChange}=await import('./storage');
+   const records=database({current:env(1),'snapshot:1234567890123':env(1)});
+   await replaceVaultAfterPasswordChange(env(2),env(1));
+   expect(records.get('current')).toEqual(env(2));
+   expect(records.get('snapshot:1234567890123')).toEqual(env(1));
+   expect([...records.entries()].filter(([k])=>k.startsWith('recovery:')).map(([,v])=>v)).toEqual([env(1)]);
+ });
+});

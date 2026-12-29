@@ -6,10 +6,14 @@ const STORE = 'encrypted';
 const KEY = 'current';
 const SNAPSHOT_PREFIX = 'snapshot:';
 
-function connect(): Promise<IDBDatabase> {
+class MissingVaultDatabase extends Error {}
+
+function connect(allowCreate=false): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
+    let missing=false;
     request.onupgradeneeded = () => {
+      if (!allowCreate) { missing=true; request.transaction?.abort(); return; }
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
     };
     let blocked = false;
@@ -21,7 +25,7 @@ function connect(): Promise<IDBDatabase> {
       if (blocked) request.result.close();
       else resolve(request.result);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(missing ? new MissingVaultDatabase() : request.error);
   });
 }
 
@@ -44,14 +48,12 @@ async function transaction<T>(mode: IDBTransactionMode, callback: (store: IDBObj
 }
 
 export async function readLocalVault(): Promise<EncryptedEnvelope | null> {
-  return (await transaction('readonly', store => store.get(KEY))) ?? null;
+  try { return (await transaction('readonly', store => store.get(KEY))) ?? null; }
+  catch (e) { if (e instanceof MissingVaultDatabase) return null; throw e; }
 }
 
 export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope): Promise<void> {
-  if (!expected) {
-    await transaction('readwrite', store => store.put(envelope, KEY));
-    return;
-  }
+  if (!expected) throw new Error('Expected vault revision required.');
   const db = await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -64,6 +66,8 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
             current.ciphertext!==expected.ciphertext) {
           conflict=true; tx.abort(); return;
         }
+        // Preserve the prior encrypted revision in the same transaction.
+        store.put(current,'recovery:'+crypto.randomUUID());
         store.put(envelope,KEY);
       };
       tx.oncomplete=()=>resolve();
@@ -76,23 +80,9 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
 /** Atomic master-password rotation: remove all older password-derived local
  * ciphertext copies. Never leave an old recovery copy accessible with old key.
  */
-export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelope): Promise<void> {
-  const db = await connect();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      store.put(envelope, KEY);
-      store.delete(PRE_RESTORE_KEY);
-      const old = store.getAllKeys();
-      old.onsuccess = () => old.result.forEach(key => {
-        if (typeof key === 'string' && (key.startsWith(SNAPSHOT_PREFIX) || key.startsWith('recovery:'))) store.delete(key);
-      });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Passwortwechsel konnte nicht gespeichert werden.'));
-      tx.onabort = () => reject(tx.error ?? new Error('Passwortwechsel abgebrochen.'));
-    });
-  } finally { db.close(); }
+export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelope, expected: EncryptedEnvelope): Promise<void> {
+  // Old copies remain recoverable with their original password.
+  await writeLocalVault(envelope,expected);
 }
 
 /** Local-only emergency deletion. Cloud backups are never touched. This cannot
@@ -216,7 +206,7 @@ export async function saveLocalSnapshot(envelope: EncryptedEnvelope, maxCount: n
 
 /** Never overwrite an existing vault or create over recovery copies. */
 export async function createLocalVault(envelope: EncryptedEnvelope): Promise<void> {
-  const db = await connect();
+  const db = await connect(true);
   try {
     await new Promise<void>((resolve,reject)=>{
       const tx=db.transaction(STORE,'readwrite');
@@ -230,7 +220,8 @@ export async function createLocalVault(envelope: EncryptedEnvelope): Promise<voi
   } finally {db.close();}
 }
 export async function inspectLocalVault(): Promise<'existing'|'fresh'|'recovery'|'corrupt'> {
-  const db = await connect();
+  let db: IDBDatabase;
+  try { db=await connect(); } catch(e) { if(e instanceof MissingVaultDatabase)return 'fresh'; throw e; }
   try {
     return await new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,'readonly'), store=tx.objectStore(STORE);

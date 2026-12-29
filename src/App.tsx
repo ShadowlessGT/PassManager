@@ -1,7 +1,7 @@
 import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState} from './backupStatus';
 import { inspectLocalVault } from './storage';
-import { listReplicas, saveReplica, purgeReplicas } from './vaultReplica';
+import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import {
@@ -21,7 +21,7 @@ import { skipDuplicates } from './importer';
 import { exportEncryptedBackup, exportVaultCsv, newBackupFilename } from './vaultTransfer';
 import { saveUserExport, saveUserBinaryExport } from './fileExport';
 import { exportVaultXlsx } from './xlsxExport';
-import { failedUnlocks, registerFailedUnlock, resetFailedUnlocks, shouldSelfDestruct } from './securityAttempts';
+import { failedUnlocks, resetFailedUnlocks } from './securityAttempts';
 import LicensePanel from './LicensePanel';
 import { lookupLicense, cachedLicense, clearLicenseCache } from './license';
 import type { LicenseStatus } from './license';
@@ -77,7 +77,7 @@ import { Clipboard } from '@capacitor/clipboard';
 import { decryptVault, deriveVaultKey, encryptVault, newSalt } from './crypto';
 import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
-import { createLocalVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, clearLocalVault } from './storage';
+import { createLocalVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
@@ -711,31 +711,10 @@ export default function App() {
         try {
           clear = await decryptVault(stored, derived);
         } catch (reason) {
-          // Count only AES-GCM authentication failures, never storage outages
-          // or invalid data types. A damaged vault can produce the same error.
-          // Hence the destructive option is opt-in, with backup warnings.
-          if (preferences.selfDestructEnabled && reason instanceof DOMException &&
-              reason.name === 'OperationError') {
-            const attempts = registerFailedUnlock();
-            setFailedCount(attempts);
-            if (shouldSelfDestruct(true, preferences.selfDestructMaxAttempts, attempts)) {
-              await writes.current; // No earlier in-flight write may recreate a deleted vault.
-              await purgeReplicas();
-              await clearLocalVault();
-              try { await disableDeviceUnlock(); } catch { /* obsolete device key cannot decrypt a deleted vault */ }
-              resetFailedUnlocks();
-              setFailedCount(0);
-              setDeviceEnabled(false);
-              setHasVault(false);
-              setGateError('Nach zu vielen fehlgeschlagenen Versuchen wurde der lokale Tresor gelÃ¶scht. Eine vorhandene Cloud- oder Dateisicherung bleibt erhalten.');
-              return;
-            }
-            if (preferences.showRemainingAttempts) {
-              setGateError('Entsperren fehlgeschlagen. Noch ' +
-                Math.max(0, preferences.selfDestructMaxAttempts - attempts) + ' Versuche bis zur lokalen LÃ¶schung.');
-              return;
-            }
-          }
+          // Authentication failure can also indicate damaged ciphertext.
+          // Never delete data on an unlock failure.
+          resetFailedUnlocks();
+          setFailedCount(0);
           throw reason;
         }
         if(clear.entries.length && (await listReplicas()).length===0) {
@@ -743,6 +722,12 @@ export default function App() {
           catch { setNotice('Native Sicherung fehlgeschlagen. Speicher pruefen.'); }
         }
       } else clear = newVault();
+      if (!stored) {
+        if ((await listReplicas()).length) throw new Error('Recovery copies exist.');
+        if (cloudConfigured && !cloudAuthReady) throw new Error('Cloud account status unavailable.');
+        const uid=cloudUid();
+        if (uid && await cloudDownload(uid)) throw new Error('Cloud vault exists. Use recovery.');
+      }
       const opened = stored ?? await encryptVault(clear, derived, vaultSalt);
       if (!stored) await createLocalVault(opened);
       persistedEnvelope.current=opened;
@@ -784,12 +769,12 @@ export default function App() {
       const next = transform(current);
       const encrypted = await encryptVault(next, activeKey, activeSalt);
       if(!persistedEnvelope.current) throw new Error('Tresorstatus fehlt. Bitte erneut Ã¶ffnen.');
+      const checked=await decryptVault(encrypted,activeKey);
+      if(JSON.stringify(checked)!==JSON.stringify(next)) throw new Error('Tresorprüfung fehlgeschlagen.');
+      // Persist and verify the independent Android copy before acknowledging the edit.
+      await saveReplica(encrypted);
       await writeLocalVault(encrypted,persistedEnvelope.current);
       persistedEnvelope.current=encrypted;
-      if (next.entries.length > 0) {
-        try { await saveReplica(encrypted); }
-        catch { setNotice('Tresor gespeichert. Native Zusatzsicherung fehlgeschlagen. Speicher prÃ¼fen.'); }
-      }
       if (preferences.autoSnapshotEnabled) {
         // Snapshot errors must never undo a successfully encrypted credential edit.
         try { await saveLocalSnapshot(encrypted,preferences.autoSnapshotRetention,preferences.autoSnapshotIntervalMs); }
@@ -1072,22 +1057,20 @@ export default function App() {
     const nextKey = await deriveVaultKey(next, newVaultSalt);
     const replacement = await encryptVault(clear, nextKey, newVaultSalt);
     await saveReplica(replacement);
-    await replaceVaultAfterPasswordChange(replacement);
+    await replaceVaultAfterPasswordChange(replacement,encrypted);
     persistedEnvelope.current=replacement;
-    let replicaCleanupFailed = false;
-    try { await purgeReplicas(newVaultSalt); } catch { replicaCleanupFailed = true; }
     // Current UI is now bound to the new key, even if removing an obsolete
     // biometric key fails afterward.
     dataRef.current = clear;
     setKey(nextKey);
     setSalt(newVaultSalt);
-    setPreviousBackupAvailable(false); // Old password-derived recovery copy was purged.
+    setPreviousBackupAvailable(true);
     try { await disableDeviceUnlock(); }
     catch { /* Old biometric key cannot unlock the new encrypted envelope. */ }
     setDeviceEnabled(false);
     resetFailedUnlocks();
     setFailedCount(0);
-    setNotice(replicaCleanupFailed ? 'Native Sicherungen konnten nicht vollstaendig bereinigt werden.' : 'Master-Passwort geaendert. Biometrie erneut aktivieren und Sicherung aktualisieren.');
+    setNotice('Master-Passwort geändert. Ältere Sicherungen benötigen gegebenenfalls das frühere Passwort.');
   }
 
   async function toggleDevice() {

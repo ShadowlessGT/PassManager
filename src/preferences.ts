@@ -99,7 +99,7 @@ export function normalizePreferences(raw: unknown): UserPreferences {
     clipboardClearMs: validClipboard ? source.clipboardClearMs! : DEFAULT_PREFERENCES.clipboardClearMs,
     screenOffLock: source.screenOffLock !== false,
     screenshotsAllowed: source.screenshotsAllowed === true,
-    selfDestructEnabled: source.selfDestructEnabled === true,
+    selfDestructEnabled: false,
     selfDestructMaxAttempts: [5, 10, 15, 20].includes(source.selfDestructMaxAttempts ?? 0)
       ? source.selfDestructMaxAttempts! : DEFAULT_PREFERENCES.selfDestructMaxAttempts,
     showRemainingAttempts: source.showRemainingAttempts === true,

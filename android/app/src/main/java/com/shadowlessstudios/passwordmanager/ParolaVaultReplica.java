@@ -39,21 +39,8 @@ public class ParolaVaultReplica extends Plugin {
                 atomic.finishWrite(stream);
                 stream = null;
                 if (!Arrays.equals(bytes, atomic.readFully())) throw new IOException();
-                // Retain up to 30 generations per key. Unreadable files are
-                // preserved for manual recovery rather than discarded.
-                File[] files = directory().listFiles((dir, name) -> name.length() == 55 &&
-                    name.endsWith(".json") && name.substring(0,50).matches("[0-9]{13}-[a-f0-9-]{36}"));
-                if (files != null) {
-                    Arrays.sort(files, (a,b) -> b.getName().compareTo(a.getName()));
-                    int count = 0;
-                    for (File file : files) {
-                        try {
-                            JSONObject saved = new JSONObject(new String(new AtomicFile(file).readFully(), StandardCharsets.UTF_8));
-                            if (env.optString("salt").equals(saved.optString("salt")) && ++count > 30)
-                                new AtomicFile(file).delete();
-                        } catch (Exception ignored) { /* Preserve unreadable generations. */ }
-                    }
-                }
+                // Never prune during a save. A later retention pass must preserve
+                // independently verified recovery generations.
                 JSObject result = new JSObject();
                 result.put("id", id);
                 call.resolve(result);
