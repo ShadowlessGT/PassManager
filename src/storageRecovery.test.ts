@@ -134,6 +134,15 @@ describe('durable vault revisions',()=>{
 });
 
 describe('encrypted cloud outbox',()=>{
+ it('queues an initial backup only for the unchanged local revision',async()=>{
+   const {queuePendingCloud,readPendingCloud}=await import('./storage');
+   database({current:env(2)});
+   const pending={uid:'synthetic-owner',envelope:env(3),expectedRevision:null,count:1,sourceNonce:env(2).nonce};
+   await expect(queuePendingCloud({...pending,sourceNonce:env(1).nonce})).rejects.toThrow();
+   expect(await readPendingCloud(pending.uid)).toBeNull();
+   await queuePendingCloud(pending);
+   expect(await readPendingCloud(pending.uid)).toEqual(pending);
+ });
  it('commits the pending upload with the local revision and acknowledges only the matching upload',async()=>{
    const {readPendingCloud,acknowledgePendingCloud}=await import('./storage');
    const records=database({current:env(1)});

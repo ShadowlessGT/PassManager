@@ -1,5 +1,6 @@
 import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
+import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
 import { inspectLocalVault } from './storage';
 import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -77,7 +78,7 @@ import { Clipboard } from '@capacitor/clipboard';
 import { decryptVault, deriveVaultKey, encryptVault, newSalt } from './crypto';
 import type { EncryptedEnvelope } from './crypto';
 import { verifyCloudVault, vaultRevision } from './cloudSafety';
-import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
+import { createLocalVault, createSeparateImportVault, readLocalVault, writeLocalVault, readPreviousLocalVault, replaceVaultWithVerifiedCloudCopy, restorePreviousLocalVault, saveLocalSnapshot, readLocalSnapshot, listLocalSnapshots, replaceVaultAfterPasswordChange, readPendingCloud, queuePendingCloud, acknowledgePendingCloud, type PendingCloudBackup } from './storage';
 import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableDeviceUnlock, unlockWithDevice, setScreenshotProtection } from './device';
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, onCloudEmailChange } from './cloud';
 import { googleSignInErrorText } from './googleAuthError';
@@ -416,6 +417,8 @@ export default function App() {
   const cloudRetryFailures=useRef(0);
   const cloudBlockedRevision=useRef<string|null>(null);
   const [cloudPending,setCloudPending]=useState(false);
+  const [wifiOnly,setWifiOnlyState]=useState(wifiOnlyEnabled);
+  const [cloudWait,setCloudWait]=useState('');
   const [cloudError, setCloudError] = useState('');
   const [cloudErrorSection,setCloudErrorSection] = useState<'account'|'backup'|'delete'>('account');
   const restoreOwner=useRef<string|null>(null);
@@ -699,6 +702,7 @@ export default function App() {
   useEffect(()=>{
     let stopped=false;
     setCloudPending(false);
+    setCloudWait('');
     cloudRetryAfter.current=0; cloudRetryFailures.current=0; cloudBlockedRevision.current=null;
     const flush=async()=>{
       const uid=cloudUid();
@@ -712,6 +716,12 @@ export default function App() {
         revision=vaultRevision(pending.envelope);
         if(revision && cloudBlockedRevision.current===revision) return;
         if(cloudBlockedRevision.current!==revision) cloudBlockedRevision.current=null;
+        if(!await cloudNetworkAllowed(wifiOnly)) {
+          if(!stopped)setCloudWait(wifiOnly?'Wartet auf eine WLAN-Verbindung.':'Wartet auf eine Internetverbindung.');
+          return;
+        }
+        if(!stopped)setCloudWait('');
+        if(!pending.count) throw new Error('CLOUD_EMPTY');
         if(!pending.sourceNonce || (await readLocalVault())?.nonce!==pending.sourceNonce)
           throw new Error('CLOUD_CONFLICT');
         let remote=await cloudDownload(uid);
@@ -728,7 +738,10 @@ export default function App() {
         cloudRetryFailures.current=0; cloudRetryAfter.current=0; cloudBlockedRevision.current=null;
         if(!stopped){setCloudPending(false);setBackupStatusVersion(v=>v+1);}
       } catch (error) {
-        if(revision && error instanceof Error && ['CLOUD_CONFLICT','CLOUD_TOO_LARGE'].includes(error.message)) cloudBlockedRevision.current=revision;
+        if(revision && error instanceof Error && ['CLOUD_CONFLICT','CLOUD_TOO_LARGE','CLOUD_EMPTY'].includes(error.message)) {
+          cloudBlockedRevision.current=revision;
+          if(!stopped)setCloudWait(error.message==='CLOUD_EMPTY'?'Leere Tresore ersetzen keine Cloud-Sicherung.':error.message==='CLOUD_TOO_LARGE'?'Tresor überschreitet das Cloud-Limit.':'Cloud-Konflikt. Bitte Sicherungsstände prüfen.');
+        } else if(!stopped)setCloudWait('Upload fehlgeschlagen. Ein neuer Versuch folgt automatisch.');
         cloudRetryFailures.current=Math.min(cloudRetryFailures.current+1,6);
         cloudRetryAfter.current=Date.now()+Math.min(1800000,30000*2**(cloudRetryFailures.current-1));
         try {writeCloudState(uid,{...readCloudState(uid),error:true});} catch { /* Keep outbox. */ }
@@ -739,8 +752,11 @@ export default function App() {
     const timer=window.setInterval(()=>void flush(),30000);
     const online=()=>{cloudRetryAfter.current=0;void flush();};
     window.addEventListener('online',online);
-    return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',online);};
-  },[cloudAccountUid]);
+    window.addEventListener('parola-cloud-queue',online);
+    let listener:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;
+    void NativeApp.addListener('appStateChange',state=>{if(state.isActive)online();}).then(h=>{if(stopped)void h.remove();else listener=h;}).catch(()=>{});
+    return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',online);window.removeEventListener('parola-cloud-queue',online);if(listener)void listener.remove();};
+  },[cloudAccountUid,wifiOnly]);
 
   async function gateSubmit(event: FormEvent) {
     event.preventDefault();
@@ -844,7 +860,7 @@ export default function App() {
       await saveReplica(encrypted);
       const uid=cloudUid();
       const cloudState=uid ? readCloudState(uid) : null;
-      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && cloudState.revision && next.entries.length
+      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled
         ? {uid,envelope:await encryptVault(backupData(next,preferences,true),activeKey,activeSalt),
           expectedRevision:cloudState.revision,count:next.entries.length,sourceNonce:encrypted.nonce} : undefined;
       await writeLocalVault(encrypted,persistedEnvelope.current,pending);
@@ -1180,6 +1196,37 @@ export default function App() {
     }
   }
 
+  async function enableAutomaticCloud() {
+    if(cloudBusy)return;
+    const uid=cloudUid(); if(!uid)return;
+    setCloudBusy(true);setCloudErrorSection('backup');setCloudError('');
+    try {
+      await writes.current;
+      const latest=dataRef.current, local=await readLocalVault();
+      if(!latest?.entries.length || !local || !key)throw new Error('Bitte zuerst einen nicht leeren Tresor öffnen.');
+      const payload=backupData(latest,preferences,true);
+      const remote=await cloudDownload(uid);
+      if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+      if(remote) {
+        let matches=false;
+        try {matches=JSON.stringify(await decryptVault(remote,key))===JSON.stringify(payload);}catch{/* Require review. */}
+        if(!matches)throw new Error('Vorhandene Cloud-Sicherung zuerst prüfen.');
+        writeCloudState(uid,verifiedCloudState(remote,latest.entries.length,false));
+      } else {
+        const envelope=await encryptVault(payload,key,salt);
+        if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+        await queuePendingCloud({uid,envelope,expectedRevision:null,count:latest.entries.length,sourceNonce:local.nonce});
+      }
+      if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+      setCloudConsent(uid,true);setBackupStatusVersion(v=>v+1);
+      window.dispatchEvent(new Event('parola-cloud-queue'));
+      setNotice('Automatische verschlüsselte Cloud-Sicherung aktiviert.');
+    } catch(error) {
+      setCloudError(error instanceof Error && ['Bitte zuerst einen nicht leeren Tresor öffnen.','Vorhandene Cloud-Sicherung zuerst prüfen.'].includes(error.message)
+        ? error.message : cloudFailure(error,'upload'));
+    } finally {setCloudBusy(false);}
+  }
+
   async function uploadCloud() {
     if(cloudBusy)return; setCloudErrorSection('backup'); setCloudBusy(true); setCloudError('');
     try {
@@ -1503,13 +1550,15 @@ export default function App() {
                     ? new Date(readCloudState(cloudAccountUid).savedAt).toLocaleString() : 'Keine auf diesem Geraet bestaetigt'}</p>
                   <p>Gesicherte Eintraege: {readCloudState(cloudAccountUid).count}</p>
                   {cloudPending&&<p role="status">Eine verschlüsselte Cloud-Sicherung wartet auf Bestätigung.</p>}
+                  {cloudPending&&cloudWait&&<p role="status">{cloudWait}</p>}
                   {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
                   <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
-                    disabled={!readCloudState(cloudAccountUid).revision}
-                    onChange={e=>{try{setCloudConsent(cloudAccountUid,e.target.checked);setBackupStatusVersion(v=>v+1);}
+                    disabled={cloudBusy}
+                    onChange={e=>{if(e.target.checked){void enableAutomaticCloud();return;}try{setCloudConsent(cloudAccountUid,false);setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
                     Automatische Cloud-Sicherung einschließlich Bilder und Anhänge aktivieren</label>
-                  <p>Bitte zuerst eine Cloud-Sicherung manuell erstellen und pruefen.</p>
+                  <label className="check-line"><input type="checkbox" checked={wifiOnly} onChange={e=>{try{setWifiOnly(e.target.checked);setWifiOnlyState(e.target.checked);}catch{setNotice('WLAN-Einstellung konnte nicht gespeichert werden.');}}}/> Automatische Sicherung nur über WLAN</label>
+                  {!readCloudState(cloudAccountUid).enabled&&<p>Nach der Anmeldung kannst du die vollständige verschlüsselte Sicherung hier aktivieren. Vorhandene abweichende Cloud-Stände müssen zuerst geprüft werden.</p>}
                 </div>
               </div>}
               <div className="cloud-login">

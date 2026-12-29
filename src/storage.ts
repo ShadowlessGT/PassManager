@@ -67,7 +67,7 @@ function generationMetadata(sha256:string,previous?:GenerationMetadata):Generati
     createdAt:Date.now(),format:'parola-encrypted-v1',sha256};
 }
 
-export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string; count:number; sourceNonce?:string };
+export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string|null; count:number; sourceNonce?:string };
 export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
   const digest=await envelopeDigest(envelope);
@@ -323,6 +323,21 @@ export async function readRecoveryCopy(id:string):Promise<EncryptedEnvelope|null
 export async function readPendingCloud(uid:string):Promise<PendingCloudBackup|null> {
   try { return (await transaction('readonly',s=>s.get('cloud-outbox:'+uid))) ?? null; }
   catch(e) { if(e instanceof MissingVaultDatabase)return null; throw e; }
+}
+/** Queue an explicit initial backup only if it still matches the active local revision. */
+export async function queuePendingCloud(pending:PendingCloudBackup):Promise<void> {
+  if(!pending.sourceNonce)throw new Error('Lokale Revision fehlt.');
+  const db=await connect();
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),current=store.get(KEY);
+      current.onsuccess=()=>{if(current.result?.nonce!==pending.sourceNonce){tx.abort();return;}
+        store.put(pending,'cloud-outbox:'+pending.uid);};
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error??new Error('Lokaler Tresor wurde geändert.'));
+      tx.onerror=()=>reject(tx.error??new Error('Warteschlange nicht gespeichert.'));
+    });
+  } finally {db.close();}
 }
 export async function acknowledgePendingCloud(sent:PendingCloudBackup, revision:string):Promise<void> {
   const db=await connect();

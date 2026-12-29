@@ -11,6 +11,16 @@ import org.json.JSONObject;
 /** App-private encrypted envelopes only. Each generation is immutable. */
 @CapacitorPlugin(name = "ParolaVaultReplica")
 public class ParolaVaultReplica extends Plugin {
+    @PluginMethod public void cloudNetwork(PluginCall call) {
+        try {
+            android.net.ConnectivityManager manager=(android.net.ConnectivityManager)getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            android.net.Network network=manager==null?null:manager.getActiveNetwork();
+            android.net.NetworkCapabilities caps=network==null?null:manager.getNetworkCapabilities(network);
+            JSObject result=new JSObject();
+            result.put("wifi",caps!=null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET));
+            call.resolve(result);
+        } catch(Exception e) {call.reject("Network status unavailable.");}
+    }
     private File directory() throws IOException {
         File dir = new File(getContext().getNoBackupFilesDir(), "vault-replica");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Storage unavailable");
@@ -42,8 +52,12 @@ public class ParolaVaultReplica extends Plugin {
                 String id = String.format(Locale.US, "%013d", System.currentTimeMillis()) + "-" + UUID.randomUUID();
                 atomic = new AtomicFile(generation(id));
                 byte[] bytes = raw.getBytes(StandardCharsets.UTF_8);
+                // Reserve space for filesystem metadata and the active database transaction.
+                long reserve=5L*1024*1024;
+                if(directory().getUsableSpace()<bytes.length+reserve) throw new IOException("Insufficient storage");
                 stream = atomic.startWrite();
                 stream.write(bytes);
+                stream.getFD().sync();
                 atomic.finishWrite(stream);
                 stream = null;
                 if (!Arrays.equals(bytes, atomic.readFully())) throw new IOException();
