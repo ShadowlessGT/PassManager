@@ -7,7 +7,7 @@
                 },
     "main":  "index.js",
     "scripts":  {
-                    "check":  "node --check index.js \u0026\u0026 node --check playPurchase.js \u0026\u0026 node --check accountDeletion.js",
+                    "check":  "node --check index.js && node --check playPurchase.js && node --check accountDeletion.js && node --check chunkRetention.js",
                     "test":  "node --test index.test.js playPurchase.test.js"
                 },
     "overrides": {

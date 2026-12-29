@@ -49,11 +49,13 @@ public class ForensicFixtureActivity extends Activity {
                 "r.onerror=()=>Fixture.done(false);r.onsuccess=()=>{const db=r.result;"+
                 "let t=db.transaction('encrypted','readwrite');let s=t.objectStore('encrypted');"+
                 "s.put(full,'current');s.put(full,'snapshot:1234567890123');"+
-                "t.oncomplete=()=>{const failure=()=>Promise.reject(Error('synthetic storage failure'));"+
+                (getIntent().getBooleanExtra("keepFilled",false)
+                  ? "t.oncomplete=()=>{db.close();Fixture.done(true);};t.onerror=()=>Fixture.done(false);};"
+                  : "t.oncomplete=()=>{const failure=()=>Promise.reject(Error('synthetic storage failure'));"+
                 "failure().catch(()=>{let u=db.transaction('encrypted','readwrite');"+
                 "u.objectStore('encrypted').put(empty,'current');"+
                 "u.oncomplete=()=>{db.close();Fixture.done(true)};u.onerror=()=>Fixture.done(false);});};"+
-                "t.onerror=()=>Fixture.done(false);};";
+                "t.onerror=()=>Fixture.done(false);};");
             web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);
             web.addJavascriptInterface(new Object(){
                 @JavascriptInterface public void done(boolean ok){runOnUiThread(()->{

@@ -7,6 +7,7 @@ import {
 } from './otaManifest';
 import type { OtaRelease } from './otaManifest';
 import {prepareUpdateRecovery} from './updateSafety';
+import {stageVerifiedOta} from './otaInstall';
 import {inspectLocalVault,readLocalVault} from './storage';
 import {saveReplica,readReplica,replicaAvailable} from './vaultReplica';
 
@@ -95,16 +96,10 @@ export async function installParolaWebUpdate(release: OtaRelease): Promise<void>
   if (!latest || latest.version !== release.version || latest.sha256 !== release.sha256) {
     throw new Error('Die Update-Freigabe konnte nicht bestätigt werden. Bitte erneut versuchen.');
   }
-  const bundle = await CapacitorUpdater.download({
-    version: latest.version,
-    url: latest.zipUrl,
-    checksum: latest.sha256,
+  await stageVerifiedOta(latest,{
+    download:release=>CapacitorUpdater.download({version:release.version,url:release.zipUrl,checksum:release.sha256}),
+    preserve:()=>prepareUpdateRecovery({inspect:inspectLocalVault,read:readLocalVault,save:saveReplica,readReplica}),
+    // The caller requires explicit user approval before reaching this point.
+    activate:id=>CapacitorUpdater.set({id})
   });
-  if (bundle.version !== latest.version || !bundle.id) {
-    throw new Error('Das heruntergeladene Update ist ungültig.');
-  }
-  await prepareUpdateRecovery({inspect:inspectLocalVault,read:readLocalVault,save:saveReplica,readReplica});
-  // Explicit user approval is required; no automatic restart or code swap.
-  // A cold WebView restart clears the in-memory vault key and locks the vault.
-  await CapacitorUpdater.set({ id: bundle.id });
 }

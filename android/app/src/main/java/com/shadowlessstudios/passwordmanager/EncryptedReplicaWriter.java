@@ -25,6 +25,7 @@ final class EncryptedReplicaWriter {
             phase.reached("after-sync");
             atomic.finishWrite(stream);
             stream=null;
+            DurableFiles.syncDirectory(target.getParentFile());
             phase.reached("after-finish");
             if(!Arrays.equals(bytes,atomic.readFully()))throw new IOException("Verification failed");
             phase.reached("after-verify");

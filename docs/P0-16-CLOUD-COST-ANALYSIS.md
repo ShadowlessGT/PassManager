@@ -4,6 +4,16 @@ Stand 29.12.2026. Es wurden keine produktiven Einstellungen abgefragt oder koste
 
 Die begrenzte automatische Bereinigung des bisherigen Dokumentpfads verursacht zusätzliche Reads zur Authentifizierung sowie Transaktions-Reads und Löschungen. Bei mehr als 500 Dokumenten oder 32 MiB Ciphertext-Länge entfällt die Bereinigung. Die Modellrechnung berücksichtigt diese Zusatzkosten und die neue Aufbewahrungsstrategie noch nicht.
 
+## Große Generationen und neue Bereinigung
+
+Der deaktivierte Chunk-Pfad erlaubt höchstens 256 Teile mit je 300.000 Base64-Zeichen. Das sind maximal 76.800.000 Zeichen Ciphertext, ungefähr 57,6 MB vor Base64. Größere Tresore werden abgewiesen. Bilddaten und sonstige im Tresor enthaltene Felder werden vor der Aufteilung gemeinsam verschlüsselt.
+
+Ein Beispiel mit 10 MiB Ciphertext benötigt ungefähr 35 Teil-Dokumente, ein Manifest und einen Kopfzeiger. Upload, Rückleseprüfung und Bestätigung erzeugen mindestens mehrere Dutzend Reads zusätzlich zu etwa 37 Writes. 30 solche Generationen belegen ungefähr 300 MiB zuzüglich Metadaten und Indizes. Die serverseitige Bereinigung liest bis zu 64 Manifeste sowie die Teile von drei Generationen zur Digest-Prüfung. Bei einer Löschung fallen bis zu 256 Teil-Löschungen und ein Manifest-Update an. Functions-Laufzeit, Netzwerk, Indexspeicher und Wiederholungen kommen hinzu.
+
+Der Bereinigungsaufruf ist pro Konto serverseitig auf einen Versuch pro Minute begrenzt. Ein Durchlauf entfernt höchstens eine Generation. Die Anwendung versucht bei späteren bestätigten Uploads erneut zu bereinigen. Geschützte und nicht verifizierbare Stände bleiben erhalten. Deshalb besteht keine garantierte absolute Obergrenze.
+
+Der nicht eingebundene Vorschlag [Indexausnahmen](firestore-index-exemptions.proposed.json) muss vor einer späteren Bereitstellung mit den vorhandenen Projektindizes zusammengeführt und geprüft werden. Es wurden keine produktiven Indizes oder Dienste geändert.
+
 ## Zusätzliche Sicherungsoptionen
 
 - [PITR](https://firebase.google.com/docs/firestore/pitr) ermöglicht Wiederherstellung innerhalb eines Fensters von bis zu sieben Tagen. Zusätzlicher Speicher und Wiederherstellungsoperationen verursachen Kosten.

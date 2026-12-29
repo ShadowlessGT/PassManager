@@ -17,6 +17,8 @@ import {flushSync} from 'react-dom';
 import RecoveryPanel from '/src/RecoveryPanel';
 import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot,inspectLocalVault} from '/src/storage';
 import {listStoredGenerations,replaceVaultWithVerifiedCloudCopy,readPreviousLocalVault} from '/src/storage';
+import {readPendingCloud,acknowledgePendingCloud} from '/src/storage';
+import {syncPendingCloud} from '/src/cloudSync';
 import {maintainLocalRetention} from '/src/vaultRetention';
 import {readLocalPdf} from '/src/localPdfText';
 import {newVault,blankEntry} from '/src/types';
@@ -101,6 +103,21 @@ const run=async()=>{
  const after=await listStoredGenerations();
  check(after.length<before.length && after.length>=20,'authenticated retention');
  check((await decryptVault(await readLocalVault(),key)).entries[0].title==='Retention 24','active retained');
+ let active=current;
+ for(let i=0;i<3;i++){
+   const next=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'Offline '+i}]},key,salt);
+   await writeLocalVault(next,active,{uid:'qa-offline',envelope:next,sourceNonce:next.nonce,expectedRevision:null,count:1});
+   active=next;
+ }
+ let remote=null;const uploaded=[];
+ const ports={allowed:()=>true,local:readLocalVault,download:async()=>remote,
+   upload:async e=>{remote=e;uploaded.push((await decryptVault(e,key)).entries[0].title);},
+   verified:()=>{},acknowledge:acknowledgePendingCloud};
+ const first=await readPendingCloud('qa-offline');
+ let offline=false;try{await syncPendingCloud(first,{...ports,upload:async()=>{throw Error('offline');}});}catch{offline=true;}
+ check(offline && !!await readPendingCloud('qa-offline'),'offline queue retained');
+ for(let i=0;i<3;i++)await syncPendingCloud(await readPendingCloud('qa-offline'),ports);
+ check(!await readPendingCloud('qa-offline') && uploaded.join(',')==='Offline 0,Offline 1,Offline 2','ordered durable uploads');
  const stream='BT /F1 12 Tf 20 100 Td (Synthetic PDF import) Tj ET';
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
@@ -138,7 +155,7 @@ run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.po
  export async function cloudSignOut(){localStorage.removeItem('qa-session');update()}
  export const cloudHasGoogleProvider=()=>true;
  export const cloudDeleteAccount=async()=>{throw Error('not tested')};
- export async function cloudGenerations(uid){if(uid!==cloudUid())throw Error();return []}\n export async function cloudDownload(uid){if(uid!==cloudUid())throw Error('wrong account');return JSON.parse(localStorage.getItem('qa-backup')||'null')}
+ export async function cloudGenerations(uid){if(uid!==cloudUid())throw Error();return []}\n export async function loadCloudGeneration(){throw Error()}\n export async function cloudDownload(uid){if(uid!==cloudUid())throw Error('wrong account');return JSON.parse(localStorage.getItem('qa-backup')||'null')}
  export async function cloudUpload(env,revision,uid){if(uid!==cloudUid())throw Error('wrong account');localStorage.setItem('qa-backup',JSON.stringify(env))}
  `,license:`
  export async function cachedLicense(){return null}

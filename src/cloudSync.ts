@@ -20,7 +20,8 @@ export async function syncPendingCloud(pending:PendingCloudBackup,ports:SyncPort
   const allowed=()=>{if(!ports.allowed())throw new Error('ACCOUNT_CHANGED');};
   allowed();
   if(!pending.count)throw new Error('CLOUD_EMPTY');
-  if(!pending.sourceNonce || (await ports.local())?.nonce!==pending.sourceNonce)throw new Error('CLOUD_CONFLICT');
+  const latest=pending.latestSourceNonce??pending.sourceNonce;
+  if(!latest || (await ports.local())?.nonce!==latest)throw new Error('CLOUD_CONFLICT');
   allowed();
   let remote=await ports.download();
   if(vaultRevision(remote)!==vaultRevision(pending.envelope)) {

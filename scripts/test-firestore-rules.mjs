@@ -70,10 +70,73 @@ try {
   for(let i=54;i<bitmap.length;i++)bitmap[i]=(i*31)%256;
   const data={...newVault(),entries:[{...blankEntry(),title:'Synthetic large vault',
     description:'X'.repeat(1_000_000),images:['data:image/bmp;base64,'+bitmap.toString('base64')]}]};
-  const encrypted=await encryptVault(data,key,salt);
+  const {backupData}=await vite.ssrLoadModule('/src/backupSettings.ts');
+  const {DEFAULT_PREFERENCES}=await vite.ssrLoadModule('/src/preferences.ts');
+  const complete=backupData(data,DEFAULT_PREFERENCES,true);
+  assert.deepEqual(complete.entries[0].images,data.entries[0].images);
+  const encrypted=await encryptVault(complete,key,salt);
   const encryptedDb=env.authenticatedContext('encrypted-owner').firestore();
   await uploadChunked(encryptedDb,'encrypted-owner',()=> 'encrypted-owner',encrypted,null,'device-c');
-  assert.deepEqual(await decryptVault(await downloadChunked(encryptedDb,'encrypted-owner',()=> 'encrypted-owner'),key),data);
+  assert.deepEqual(await decryptVault(await downloadChunked(encryptedDb,'encrypted-owner',()=> 'encrypted-owner'),key),complete);
+  // Exercise actual chunk retention and historical recovery with an isolated Admin SDK.
+  const {planChunkPrune,listChunkMetadata,listChunkMetadataPage,downloadChunkGeneration}=await vite.ssrLoadModule('/src/chunkedCloud.ts');
+  const pruneRequire=createRequire(new URL('../functions/package.json',import.meta.url));
+  const {pruneChunkGeneration}=pruneRequire('./chunkRetention');
+  const {initializeApp:adminInit,deleteApp:adminDelete}=pruneRequire('firebase-admin/app');
+  const {getFirestore:adminFirestore}=pruneRequire('firebase-admin/firestore');
+  const retentionApp=adminInit({projectId:'demo-parola-rules'},'p016-chunk-retention');
+  try {
+    const chunkDb=env.authenticatedContext('chunk-retention-owner').firestore();
+    let previous=null;
+    const baseTime=Date.now()-30000;
+    for(let i=0;i<22;i++) {
+      const e=await encryptVault(i===0?data:{...newVault(),entries:[{...blankEntry(),title:'Chunk '+i}]},key,salt);
+      e.updatedAt=baseTime+i*1000;
+      await uploadChunked(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner',e,previous,'device-retention');
+      previous=rev(e);
+    }
+    const plan=await planChunkPrune(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner',key,salt);
+    assert.ok(plan);
+    const admin=adminFirestore(retentionApp);
+    await assert.rejects(pruneChunkGeneration(admin,'chunk-retention-owner',{...plan,target:plan.head}));
+    await assert.rejects(pruneChunkGeneration(admin,'other-owner',plan));
+    const result=await pruneChunkGeneration(admin,'chunk-retention-owner',plan);
+    assert.equal(result.pruned,true);
+    const tombstone=await admin.doc('vaults/chunk-retention-owner/chunkGenerations/'+plan.target).get();
+    assert.equal(tombstone.data().pruned,true);
+    assert.equal((await tombstone.ref.collection('parts').get()).size,0);
+    const history=await listChunked(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner');
+    assert.equal(history.length,21);
+    const metadata=await listChunkMetadata(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner');
+    assert.equal(metadata.length,21);assert.equal('envelope' in metadata[0],false);
+    assert.deepEqual(await decryptVault(await downloadChunkGeneration(chunkDb,'chunk-retention-owner',
+      metadata[20].id,()=> 'chunk-retention-owner'),key),data);
+    assert.equal((await decryptVault(history[0].envelope,key)).entries[0].title,'Chunk 21');
+    assert.deepEqual(await decryptVault(history[20].envelope,key),data);
+    const largePlan=await planChunkPrune(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner',key,salt);
+    assert.ok(largePlan);
+    await assert.rejects(pruneChunkGeneration(admin,'chunk-retention-owner',largePlan),/RATE_LIMITED/);
+    const part=admin.doc('vaults/chunk-retention-owner/chunkGenerations/'+largePlan.target+'/parts/0');
+    const savedPart=(await part.get()).data();
+    await part.set({data:'AAAA'});
+    await assert.rejects(pruneChunkGeneration(admin,'chunk-retention-owner',largePlan,Date.now()+61000),/INVALID_DIGEST/);
+    assert.equal((await admin.doc('vaults/chunk-retention-owner/chunkGenerations/'+largePlan.target).get()).data().pruned,undefined);
+    await part.set(savedPart);
+    const largeResult=await pruneChunkGeneration(admin,'chunk-retention-owner',largePlan,Date.now()+122000);
+    assert.ok(largeResult.parts>1);
+    assert.equal((await listChunked(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner')).length,20);
+    for(let i=22;i<34;i++) {
+      const e=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'Chunk '+i}]},key,salt);
+      await uploadChunked(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner',e,previous,'device-retention');
+      previous=rev(e);
+    }
+    const page=await listChunkMetadataPage(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner');
+    assert.equal(page.entries.length,30);assert.ok(page.next);
+    const older=await listChunkMetadataPage(chunkDb,'chunk-retention-owner',()=> 'chunk-retention-owner',page.next);
+    assert.equal(older.entries.length,2);assert.equal(older.next,null);
+    assert.equal((await decryptVault(await downloadChunkGeneration(chunkDb,'chunk-retention-owner',older.entries[1].id,
+      ()=> 'chunk-retention-owner'),key)).entries[0].title,'Chunk 2');
+  } finally {await adminDelete(retentionApp);}
   const interruptedDb=env.authenticatedContext('interrupted-owner').firestore();
   let checks=0;
   await assert.rejects(uploadChunked(interruptedDb,'interrupted-owner',()=>++checks<4?'interrupted-owner':null,big,null,'device-d'),/ACCOUNT_CHANGED/);

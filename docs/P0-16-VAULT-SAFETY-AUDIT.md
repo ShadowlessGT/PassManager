@@ -12,6 +12,14 @@ Historischer Ausgangsstand. Die aktuelle Bewertung mit Tests, Restrisiken und Co
 
 Eine unabhängige Prüfung durch eine andere qualifizierte Stelle steht weiterhin aus. Diese Eigenprüfung und die automatisierten Tests erfüllen sie nicht.
 
+## Weitere Eigenprüfung der Fortsetzung
+
+- Kritische IndexedDB-Transaktionen verlangen nun `strict`. Android synchronisiert Dateien und Verzeichniseinträge vor der Bestätigung. Der Emulator prüft Prozessabbrüche, keine physische Stromunterbrechung.
+- Die Cloud-Warteschlange behält aufeinanderfolgende Änderungen und prüft die Konto- sowie Revisionszuordnung. Eine volle Warteschlange bricht die lokale Transaktion ab. Leere Sicherungen werden nicht über einen gefüllten Stand geschrieben.
+- Chunk-Bereinigung prüft serverseitig Kopf, Kette, Aufbewahrungsfenster und Ciphertext-Digests. Die lokale Entschlüsselung zweier geschützter Kopien und des Kandidaten bleibt erforderlich. Der Server besitzt keinen Master-Schlüssel und kann die AES-GCM-Authentifizierung nicht unabhängig nachweisen.
+- Die Wiederherstellungsansicht lädt große Cloud-Generationen erst bei Auswahl. Dadurch werden nicht sämtliche verschlüsselten Bilddaten gleichzeitig geladen.
+- Signierte OTA-Testpakete wurden ausschließlich mit kurzlebigen Testschlüsseln und lokalem Transport geprüft. Die produktive Freigabe bleibt gesperrt.
+
 Stand d428f94, main. Grundlage sind Quellcode und P0.1–P0.15-Berichte. Die Produktionsursache ist unbekannt, die riskanten Pfade sind in P0.15 dokumentiert. Keine Produktionsänderungen oder Geräteinstallationen.
 
 | Schutzmaßnahme | Implementiert | Getestet | Produktionsreif | Offene Risiken |

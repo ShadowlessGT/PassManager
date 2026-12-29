@@ -1,0 +1,8 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "parts", "fieldPath": "data", "indexes": [] },
+    { "collectionGroup": "generations", "fieldPath": "envelope", "indexes": [] },
+    { "collectionGroup": "vaults", "fieldPath": "envelope", "indexes": [] }
+  ]
+}

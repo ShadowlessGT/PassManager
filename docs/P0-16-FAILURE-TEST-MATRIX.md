@@ -14,6 +14,8 @@ Die [Sicherheitsmatrix](P0-16-SECURITY-STATUS-2026-12-29.md) enthält den aktuel
 | Cloud und Kontowechsel | `test:rules`, Worker-Tests und Browser-QA | Firestore-Emulator, konkurrierende Revisionen, Offline-/Retry- und UID-Prüfungen, historische Entschlüsselung |
 | Physischer Stromausfall, echtes ENOSPC, Play-signierte OTA-/APK-Kette | Nicht praktisch geprüft | Offen |
 
+Der zusätzliche signierte OTA-Test `test-p016-signed-ota.py` prüft den lokalen Testschlüssel, Manifestmanipulation, Archivintegrität und Watchdog-Rollback. Er verwendet einen gefüllten synthetischen Tresor und vergleicht den entschlüsselten Inhalt vor und nach dem Wechsel.
+
 Neu geprüft wurden ein echter IndexedDB-Transaktionsabbruch, ein beschädigter aktiver Zeiger, ein unterbrochener nativer Kopiervorgang sowie ein abgebrochener Cloud-Upload. Der Firestore-Emulator prüfte zwei konkurrierende Geräte, alte Schreibpfade und einen großen verschlüsselten Rundlauf. Diese Tests simulieren keinen physischen Stromausfall.
 
 | Bereich | Nachweis | Stand |

@@ -8,6 +8,7 @@ import java.util.UUID;
 /** Copies app-owned WebView files before the first regular launch of each APK installation. */
 final class WebViewPreservation {
     interface CopyObserver { void copied(File destination) throws Exception; }
+    interface DirectorySync { void sync(File directory) throws Exception; }
     private static String installationOf(File file) throws IOException {
         byte[] bytes=new byte[(int)file.length()];
         try(DataInputStream in=new DataInputStream(new FileInputStream(file))){in.readFully(bytes);}
@@ -21,12 +22,13 @@ final class WebViewPreservation {
         }
         return hash.digest();
     }
-    private static void copy(File source,File destination,CopyObserver observer) throws Exception {
+    private static void copy(File source,File destination,CopyObserver observer,DirectorySync sync) throws Exception {
         if(!source.getAbsoluteFile().equals(source.getCanonicalFile()))throw new IOException();
         if(source.isDirectory()) {
             if(!destination.mkdir())throw new IOException();
             File[] children=source.listFiles(); if(children==null)throw new IOException();
-            for(File child:children)copy(child,new File(destination,child.getName()),observer);
+            for(File child:children)copy(child,new File(destination,child.getName()),observer,sync);
+            sync.sync(destination);
         } else if(source.isFile()) {
             long length=source.length(),modified=source.lastModified();
             if(!destination.createNewFile())throw new IOException();
@@ -47,9 +49,15 @@ final class WebViewPreservation {
         preserve(appData,noBackup,"legacy",observer);
     }
     static synchronized void preserve(File appData,File noBackup,String installation,CopyObserver observer) throws Exception {
+        preserve(appData,noBackup,installation,observer,DurableFiles::syncDirectory);
+    }
+    static synchronized void preserve(File appData,File noBackup,String installation,CopyObserver observer,DirectorySync sync) throws Exception {
         if(installation==null || installation.length()>100)throw new IOException();
         File base=new File(noBackup,"p016-webview-preservation");
-        if(!base.isDirectory() && !base.mkdirs())throw new IOException();
+        if(!base.isDirectory()) {
+            if(!base.mkdirs())throw new IOException();
+            sync.sync(noBackup);
+        }
         File[] previous=base.listFiles();if(previous==null)throw new IOException();
         for(File entry:previous) {
             File version=new File(entry,"installation");
@@ -60,12 +68,15 @@ final class WebViewPreservation {
         File snapshot=new File(base,UUID.randomUUID().toString());
         if(!snapshot.mkdir())throw new IOException();
         File source=new File(appData.getCanonicalFile(),"app_webview");
-        if(source.exists())copy(source,new File(snapshot,"app_webview"),observer);
+        if(source.exists())copy(source,new File(snapshot,"app_webview"),observer,sync);
         try(FileOutputStream version=new FileOutputStream(new File(snapshot,"installation"))) {
             version.write(installation.getBytes(java.nio.charset.StandardCharsets.UTF_8));version.getFD().sync();
         }
+        sync.sync(snapshot);
+        sync.sync(base);
         try(FileOutputStream marker=new FileOutputStream(new File(snapshot,"complete"))) {
             marker.write(1);marker.getFD().sync();
         }
+        sync.sync(snapshot);
     }
 }

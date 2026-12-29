@@ -1,5 +1,6 @@
 import {doc, getDocFromServer, setDoc, runTransaction, serverTimestamp, type Firestore} from 'firebase/firestore';
-import type {EncryptedEnvelope} from './crypto';
+import {decryptVault,type EncryptedEnvelope} from './crypto';
+import {retentionPlan} from './vaultRetention';
 
 // Candidate protocol. Enable only after the matching rules have been reviewed and deployed.
 export const chunkedCloudEnabled = import.meta.env.VITE_P016_CHUNKED_CLOUD === 'true';
@@ -7,7 +8,7 @@ const PART_SIZE = 300_000;
 const MAX_PARTS = 256;
 export const cloudCiphertextFits = (length:number) => chunkedCloudEnabled ? length<=PART_SIZE*MAX_PARTS : length<900_000;
 type Manifest = {format:'parola-chunks-v1'; iterations:number; salt:string; nonce:string; updatedAt:number;
-  parts:number; digest:string; vaultId:string; revision:number; previous:string|null; deviceId:string};
+  parts:number; digest:string; vaultId:string; revision:number; previous:string|null; deviceId:string; pruned?:boolean};
 type Head = {generationId:string; vaultId:string; revision:number; token:string};
 
 const token = (e:EncryptedEnvelope) => `${e.nonce}:${e.updatedAt}`;
@@ -34,6 +35,7 @@ async function readGeneration(db:Firestore,uid:string,id:string,getUid:()=>strin
   const snap=await getDocFromServer(generationRef(db,uid,id));
   if(!snap.exists())throw new Error('CLOUD_INCOMPLETE');
   const m=snap.data() as Manifest;
+  if(m.pruned)throw new Error('CLOUD_PRUNED');
   if(m.format!=='parola-chunks-v1' || !Number.isInteger(m.parts) || m.parts<1 || m.parts>MAX_PARTS ||
     await hash(manifestText(m))!==id)throw new Error('CLOUD_INVALID_GENERATION');
   const pieces:string[]=[];
@@ -110,18 +112,87 @@ export async function downloadChunked(db:Firestore,uid:string,getUid:()=>string|
   return legacy.exists()?legacy.data().envelope as EncryptedEnvelope:null;
 }
 
+/** List manifests without loading every large ciphertext into memory. */
+export async function listChunkMetadataPage(db:Firestore,uid:string,getUid:()=>string|null,cursor?:string):
+  Promise<{entries:{id:string;createdAt:number}[];next:string|null}> {
+  checkUid(uid,getUid);
+  const h=await getDocFromServer(headRef(db,uid));
+  let id:string|null=cursor??(h.exists()?(h.data() as Head).generationId:null);
+  const entries:{id:string;createdAt:number}[]=[],seen=new Set<string>();
+  while(id && entries.length<30 && seen.size<256) {
+    checkUid(uid,getUid);
+    if(!/^[a-f0-9]{64}$/.test(id) || seen.has(id))throw new Error('CLOUD_INTEGRITY');
+    seen.add(id);
+    const s=await getDocFromServer(generationRef(db,uid,id));
+    if(!s.exists())throw new Error('CLOUD_INCOMPLETE');
+    const m=s.data() as Manifest;
+    if(await hash(manifestText(m))!==id)throw new Error('CLOUD_INTEGRITY');
+    if(!m.pruned)entries.push({id,createdAt:m.updatedAt});
+    id=m.previous;
+  }
+  checkUid(uid,getUid);
+  return {entries,next:id};
+}
+export async function listChunkMetadata(db:Firestore,uid:string,getUid:()=>string|null) {
+  return (await listChunkMetadataPage(db,uid,getUid)).entries;
+}
+export async function downloadChunkGeneration(db:Firestore,uid:string,id:string,getUid:()=>string|null) {
+  return (await readGeneration(db,uid,id,getUid)).envelope;
+}
+
 export async function listChunked(db:Firestore,uid:string,getUid:()=>string|null):Promise<{id:string;envelope:EncryptedEnvelope;createdAt:number}[]> {
   checkUid(uid,getUid);
   const h=await getDocFromServer(headRef(db,uid));
   let id:string|null=h.exists()?(h.data() as Head).generationId:null;
   const entries:{id:string;envelope:EncryptedEnvelope;createdAt:number}[]=[];
   const seen=new Set<string>();
-  while(id && entries.length<30) {
+  while(id && entries.length<30 && seen.size<256) {
     if(seen.has(id))throw new Error('CLOUD_INTEGRITY');
     seen.add(id);
-    const {envelope,manifest}=await readGeneration(db,uid,id,getUid);
-    entries.push({id,envelope,createdAt:envelope.updatedAt});
+    checkUid(uid,getUid);
+    const snap=await getDocFromServer(generationRef(db,uid,id));
+    if(!snap.exists())throw new Error('CLOUD_INCOMPLETE');
+    const manifest=snap.data() as Manifest;
+    if(await hash(manifestText(manifest))!==id)throw new Error('CLOUD_INTEGRITY');
+    if(!manifest.pruned) {
+      const {envelope}=await readGeneration(db,uid,id,getUid);
+      entries.push({id,envelope,createdAt:envelope.updatedAt});
+    }
     id=manifest.previous;
   }
   return entries;
+}
+
+/** Authenticate candidates locally before requesting bounded server-side pruning.
+ * The server independently checks reachability, protected manifests and ciphertext. */
+export async function planChunkPrune(db:Firestore,uid:string,getUid:()=>string|null,key:CryptoKey,salt:string):
+  Promise<{head:string;target:string;protectedIds:string[]}|null> {
+  checkUid(uid,getUid);
+  const h=await getDocFromServer(headRef(db,uid));
+  if(!h.exists())return null;
+  const head=(h.data() as Head).generationId;
+  const chain:{id:string;m:Manifest}[]=[];
+  const seen=new Set<string>();
+  let id:string|null=head;
+  while(id && chain.length<64) {
+    checkUid(uid,getUid);
+    if(!/^[a-f0-9]{64}$/.test(id) || seen.has(id))throw new Error('CLOUD_INTEGRITY');
+    seen.add(id);
+    const snap=await getDocFromServer(generationRef(db,uid,id));
+    if(!snap.exists())throw new Error('CLOUD_INCOMPLETE');
+    const m=snap.data() as Manifest;
+    if(await hash(manifestText(m))!==id)throw new Error('CLOUD_INTEGRITY');
+    chain.push({id,m});id=m.previous;
+  }
+  const eligible=chain.filter(x=>!x.m.pruned && x.m.salt===salt);
+  const plan=retentionPlan(eligible.map(x=>({id:x.id,time:x.m.updatedAt,verified:true,fingerprint:x.m.nonce})),Date.now());
+  const target=plan.remove.find(x=>chain.findIndex(y=>y.id===x)>=20);
+  if(!target || plan.protectedIds.length!==2)return null;
+  for(const candidate of [...plan.protectedIds,target]) {
+    const {envelope}=await readGeneration(db,uid,candidate,getUid);
+    const clear=await decryptVault(envelope,key);
+    if(!Array.isArray(clear.entries) || !clear.entries.length)throw new Error('CLOUD_INTEGRITY');
+  }
+  checkUid(uid,getUid);
+  return {head,target,protectedIds:plan.protectedIds};
 }

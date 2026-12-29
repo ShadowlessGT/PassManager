@@ -1,10 +1,21 @@
 import type { EncryptedEnvelope } from './crypto';
 import { snapshotDue } from './snapshotPolicy';
+import {appendCloudJob,acknowledgeCloudJob,outboxJobs,type CloudOutbox} from './cloudOutbox';
 
 const DB_NAME = 'passmanager-vault-v1';
 const STORE = 'encrypted';
 const KEY = 'current';
 const SNAPSHOT_PREFIX = 'snapshot:';
+
+/** Critical changes require a durable IndexedDB commit before success is reported. */
+function durableTransaction(db:IDBDatabase):IDBTransaction {
+  const tx=db.transaction(STORE,'readwrite',{durability:'strict'});
+  if(tx.durability!=='strict') {
+    tx.abort();
+    throw new Error('Dauerhafte Tresorspeicherung wird von diesem Browser nicht bestätigt.');
+  }
+  return tx;
+}
 
 class MissingVaultDatabase extends Error {}
 
@@ -67,7 +78,7 @@ function generationMetadata(sha256:string,previous?:GenerationMetadata):Generati
     createdAt:Date.now(),format:'parola-encrypted-v1',sha256};
 }
 
-export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string|null; count:number; sourceNonce?:string };
+export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string|null; count:number; sourceNonce?:string; latestSourceNonce?:string };
 export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
   const digest=await envelopeDigest(envelope);
@@ -75,9 +86,10 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
   const db = await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(STORE,'readwrite'), store=tx.objectStore(STORE);
+      const tx=durableTransaction(db), store=tx.objectStore(STORE);
       const request=store.get(KEY);
       let conflict=false;
+      let failure:unknown;
       request.onsuccess=()=>{
         const current=request.result as EncryptedEnvelope|undefined;
         if (!current || current.salt!==expected.salt || current.nonce!==expected.nonce ||
@@ -95,21 +107,30 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
             store.put(envelope,'generation:'+next.generationId);
             store.put(next,'vault-meta:generation:'+next.generationId);
             store.put(next,ACTIVE_META);
-            if (pending) store.put(pending,'cloud-outbox:'+pending.uid);
             store.put(envelope,KEY);
           };
-          if(!old){commit();return;}
+          const commitWithOutbox=()=>{
+            if(!pending){commit();return;}
+            const outbox=store.get('cloud-outbox:'+pending.uid);
+            outbox.onsuccess=()=>{
+              try {store.put(appendCloudJob(outbox.result,pending),'cloud-outbox:'+pending.uid);commit();}
+              catch (error) {failure=error instanceof Error && error.message==='CLOUD_OUTBOX_FULL'
+                ?new Error('Cloud-Warteschlange voll. Bitte Verbindung herstellen und Sicherungen abschließen.')
+                :error;tx.abort();}
+            };
+          };
+          if(!old){commitWithOutbox();return;}
           if(!/^[a-f0-9-]{36}$/.test(old.generationId)){conflict=true;tx.abort();return;}
           const prior=store.get('generation:'+old.generationId);
           prior.onsuccess=()=>{
             if(prior.result && JSON.stringify(prior.result)!==JSON.stringify(current)){conflict=true;tx.abort();return;}
             if(!prior.result)store.add(current,'generation:'+old.generationId);
-            commit();
+            commitWithOutbox();
           };
         };
       };
       tx.oncomplete=()=>resolve();
-      tx.onabort=()=>reject(conflict ? new Error('Tresor wurde auf einem anderen Gerät oder Fenster geändert.') : tx.error ?? new Error('Speichern abgebrochen.'));
+      tx.onabort=()=>reject(failure ?? (conflict ? new Error('Tresor wurde auf einem anderen Gerät oder Fenster geändert.') : tx.error ?? new Error('Speichern abgebrochen.')));
       tx.onerror=()=>reject(tx.error ?? new Error('Speicherfehler.'));
     });
   } finally { db.close(); }
@@ -136,7 +157,7 @@ async function swapEncryptedVault(candidate: EncryptedEnvelope,expected:Encrypte
   const db = await connect();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
+      const tx = durableTransaction(db);
       const store = tx.objectStore(STORE);
       const existing = store.get(KEY);
       existing.onsuccess = () => {
@@ -210,7 +231,7 @@ export async function saveLocalSnapshot(envelope: EncryptedEnvelope, _maxCount: 
   const db = await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx = db.transaction(STORE,'readwrite');
+      const tx = durableTransaction(db);
       const store = tx.objectStore(STORE);
       // This transaction must not recreate snapshots of an obsolete master key
       // after a concurrent password rotation or vault restore.
@@ -239,7 +260,7 @@ export async function createLocalVault(envelope: EncryptedEnvelope): Promise<voi
   const db = await connect(true);
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(STORE,'readwrite');
+      const tx=durableTransaction(db);
       const store=tx.objectStore(STORE);
       const count=store.count();
       count.onsuccess=()=>{if(count.result!==0){tx.abort();return;}
@@ -261,7 +282,7 @@ export async function createSeparateImportVault(envelope:EncryptedEnvelope, expe
   const db=await connect(true);
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(STORE,'readwrite'), store=tx.objectStore(STORE);
+      const tx=durableTransaction(db), store=tx.objectStore(STORE);
       const current=store.get(KEY), active=store.get(ACTIVE_META);
       active.onsuccess=()=>{
         if(JSON.stringify(current.result??null)!==JSON.stringify(expected)){tx.abort();return;}
@@ -318,7 +339,13 @@ export async function readRecoveryCopy(id:string):Promise<EncryptedEnvelope|null
 
 /** The encrypted outbox shares the local commit transaction. No plaintext is queued. */
 export async function readPendingCloud(uid:string):Promise<PendingCloudBackup|null> {
-  try { return (await transaction('readonly',s=>s.get('cloud-outbox:'+uid))) ?? null; }
+  try {
+    const value=await transaction('readonly',s=>s.get('cloud-outbox:'+uid)) as CloudOutbox|PendingCloudBackup|undefined;
+    const jobs=outboxJobs(value);
+    if(!jobs.length)return null;
+    if(jobs.some(j=>j.uid!==uid))throw new Error('CLOUD_OUTBOX_INVALID');
+    return jobs.length>1?{...jobs[0],latestSourceNonce:jobs[jobs.length-1].sourceNonce}:jobs[0];
+  }
   catch(e) { if(e instanceof MissingVaultDatabase)return null; throw e; }
 }
 /** Queue an explicit initial backup only if it still matches the active local revision. */
@@ -327,9 +354,11 @@ export async function queuePendingCloud(pending:PendingCloudBackup):Promise<void
   const db=await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),current=store.get(KEY);
+      const tx=durableTransaction(db),store=tx.objectStore(STORE),current=store.get(KEY);
       current.onsuccess=()=>{if(current.result?.nonce!==pending.sourceNonce){tx.abort();return;}
-        store.put(pending,'cloud-outbox:'+pending.uid);};
+        const key='cloud-outbox:'+pending.uid,existing=store.get(key);
+        existing.onsuccess=()=>{try {store.put(appendCloudJob(existing.result,pending),key);}catch{tx.abort();}};
+      };
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error??new Error('Lokaler Tresor wurde geändert.'));
       tx.onerror=()=>reject(tx.error??new Error('Warteschlange nicht gespeichert.'));
@@ -340,14 +369,13 @@ export async function acknowledgePendingCloud(sent:PendingCloudBackup, revision:
   const db=await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(STORE,'readwrite'), store=tx.objectStore(STORE);
+      const tx=durableTransaction(db), store=tx.objectStore(STORE);
       const key='cloud-outbox:'+sent.uid, request=store.get(key);
       request.onsuccess=()=>{
-        const current=request.result as PendingCloudBackup|undefined;
-        if(!current)return;
-        if(current.envelope.nonce===sent.envelope.nonce)store.delete(key);
-        else if(current.expectedRevision===sent.expectedRevision)
-          store.put({...current,expectedRevision:revision},key);
+        try {
+          const next=acknowledgeCloudJob(request.result,sent,revision);
+          if(next)store.put(next,key);else store.delete(key);
+        }catch{tx.abort();}
       };
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error??new Error('Outbox update failed'));
@@ -373,7 +401,7 @@ export async function pruneStoredGenerations(ids:string[],protectedIds:string[],
   const db=await connect();
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      const tx=durableTransaction(db),store=tx.objectStore(STORE);
       const active=store.get(KEY),meta=store.get(ACTIVE_META);
       const protectedReads=protectedIds.map(id=>store.get(id));
       protectedReads[protectedReads.length-1].onsuccess=()=>{

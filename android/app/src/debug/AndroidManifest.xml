@@ -4,6 +4,7 @@
         <activity android:name=".ForensicFixtureActivity" android:exported="true" />
         <activity android:name=".StorageFaultFixtureActivity" android:exported="true" />
         <activity android:name=".OtaFixtureActivity" android:exported="true" />
+        <activity android:name=".SignedOtaFixtureActivity" android:exported="true" />
         <activity android:name=".IdbFaultFixtureActivity" android:exported="true" />
     </application>
 </manifest>

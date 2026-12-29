@@ -6,7 +6,7 @@ import { getFirestore, doc, getDocFromServer, deleteDoc, collection, getDocsFrom
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
-import {chunkedCloudEnabled, uploadChunked, downloadChunked, listChunked} from './chunkedCloud';
+import {chunkedCloudEnabled, uploadChunked, downloadChunked, listChunkMetadataPage,downloadChunkGeneration,planChunkPrune} from './chunkedCloud';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -90,15 +90,27 @@ export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:st
   await uploadEncryptedGeneration(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId());
 }
 
-/** Optional maintenance after a confirmed upload. Chunk history remains immutable. */
+const pruning=new Set<string>();
+/** Optional maintenance after a confirmed upload. */
 export async function cloudPrune(uid:string,key:CryptoKey,salt:string,isAllowed:()=>boolean):Promise<void> {
-  if(chunkedCloudEnabled || !db || !isAllowed() || cloudUid()!==uid)return;
+  if(!db || !isAllowed() || cloudUid()!==uid || pruning.has(uid))return;
+  pruning.add(uid);
   const marker='parola.cloud-retention-v1:'+uid;
   try {
     if(Date.now()-Number(localStorage.getItem(marker)||0)<86400000)return;
-    await pruneEncryptedGenerations(db,uid,()=>isAllowed()?cloudUid():null,key,salt);
+    const owner=()=>isAllowed()?cloudUid():null;
+    if(chunkedCloudEnabled) {
+      if(!app || import.meta.env.VITE_DELETE_ACCOUNT_BACKEND!=='functions')return;
+      const plan=await planChunkPrune(db,uid,owner,key,salt);
+      if(plan && owner()===uid) {
+        const prune=httpsCallable(getFunctions(app,'europe-west3'),'pruneOwnChunkGeneration');
+        await prune(plan);
+        return; // More candidates may remain. Do not mark the whole pass complete.
+      }
+    } else if(await pruneEncryptedGenerations(db,uid,owner,key,salt)>0)return;
     if(isAllowed() && cloudUid()===uid)localStorage.setItem(marker,String(Date.now()));
   } catch {/* Maintenance must never invalidate the confirmed backup. */}
+  finally {pruning.delete(uid);}
 }
 
 export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelope | null> {
@@ -114,18 +126,38 @@ export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelo
   return envelope;
 }
 
-export async function cloudGenerations(expectedUid:string):Promise<{id:string; envelope:EncryptedEnvelope; createdAt:number}[]> {
+export type CloudHistoryEntry={id:string;envelope:EncryptedEnvelope|null;createdAt:number;nextCursor?:string};
+export async function cloudGenerations(expectedUid:string):Promise<CloudHistoryEntry[]> {
   await auth?.authStateReady();
   const uid=requireCloudUser();
   if(uid!==expectedUid) throw new Error('ACCOUNT_CHANGED');
   const result=await getDocsFromServer(query(collection(db!,'vaults',uid,'generations'),orderBy('updatedAt','desc'),limit(30)));
-  const chunks=chunkedCloudEnabled?await listChunked(db!,uid,cloudUid):[];
+  const page=chunkedCloudEnabled?await listChunkMetadataPage(db!,uid,cloudUid):null;
+  const chunks=page?.entries??[];
   const legacy=chunkedCloudEnabled?await getDocFromServer(doc(db!,'vaults',uid)):null;
   if(cloudUid()!==uid) throw new Error('ACCOUNT_CHANGED');
-  const entries=[...chunks,...result.docs.map(d=>({id:d.id,envelope:d.data().envelope as EncryptedEnvelope,
+  const entries:CloudHistoryEntry[]=[
+    ...chunks.map(c=>({id:'chunk:'+c.id,envelope:null,createdAt:c.createdAt})),...result.docs.map(d=>({id:d.id,envelope:d.data().envelope as EncryptedEnvelope,
     createdAt:d.data().updatedAt?.toMillis?.() ?? 0}))];
   if(legacy?.exists())entries.push({id:'legacy-root',envelope:legacy.data().envelope as EncryptedEnvelope,createdAt:legacy.data().updatedAt?.toMillis?.() ?? 0});
-  return entries.filter((e,i)=>entries.findIndex(x=>x.envelope.nonce===e.envelope.nonce && x.envelope.updatedAt===e.envelope.updatedAt)===i).slice(0,30);
+  if(page?.next && chunks.length)entries[chunks.length-1].nextCursor=page.next;
+  return entries.filter((e,i)=>!e.envelope || entries.findIndex(x=>x.envelope?.nonce===e.envelope?.nonce && x.envelope?.updatedAt===e.envelope?.updatedAt)===i).slice(0,30);
+}
+
+export async function cloudChunkHistoryPage(uid:string,cursor:string):Promise<{entries:CloudHistoryEntry[];next:string|null}> {
+  await auth?.authStateReady();
+  if(!chunkedCloudEnabled || requireCloudUser()!==uid)throw new Error('ACCOUNT_CHANGED');
+  const page=await listChunkMetadataPage(db!,uid,cloudUid,cursor);
+  if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+  return {entries:page.entries.map(x=>({id:'chunk:'+x.id,envelope:null,createdAt:x.createdAt})),next:page.next};
+}
+
+export async function loadCloudGeneration(uid:string,id:string):Promise<EncryptedEnvelope> {
+  await auth?.authStateReady();
+  if(requireCloudUser()!==uid || !id.startsWith('chunk:'))throw new Error('ACCOUNT_CHANGED');
+  const env=await downloadChunkGeneration(db!,uid,id.slice(6),cloudUid);
+  if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+  return env;
 }
 
 export function onCloudEmailChange(callback: (email: string | null, uid: string | null) => void): () => void {

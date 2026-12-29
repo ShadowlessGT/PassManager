@@ -11,7 +11,7 @@ function database(initial:Record<string,unknown>) {
   const makeTx=()=>{
     const working=new Map(records);
     let aborted=false;
-    const tx={oncomplete:()=>{},onerror:()=>{},onabort:()=>{},error:null,
+    const tx={durability:'strict',oncomplete:()=>{},onerror:()=>{},onabort:()=>{},error:null,
       abort:()=>{aborted=true;tx.onabort();},
       objectStore:()=>store};
     const request=(fn:()=>unknown)=>{
@@ -139,6 +139,22 @@ describe('durable vault revisions',()=>{
 });
 
 describe('encrypted cloud outbox',()=>{
+  it('keeps every offline revision and refuses an unqueued write when full',async()=>{
+    const {readPendingCloud,acknowledgePendingCloud}=await import('./storage');
+    const records=database({current:env(1)});
+    const jobs=[];
+    for(let i=2;i<=33;i++){
+      const job={uid:'owner',envelope:env(i),sourceNonce:env(i).nonce,expectedRevision:null,count:1};
+      jobs.push(job);await writeLocalVault(env(i),env(i-1),job);
+    }
+    const head=await readPendingCloud('owner');
+    expect(head?.envelope).toEqual(env(2));
+    expect(head?.latestSourceNonce).toBe(env(33).nonce);
+    await expect(writeLocalVault(env(34),env(33),{...jobs[0],envelope:env(34),sourceNonce:env(34).nonce})).rejects.toThrow('Warteschlange voll');
+    expect(records.get('current')).toEqual(env(33));
+    await acknowledgePendingCloud(jobs[0],'confirmed');
+    expect((await readPendingCloud('owner'))?.envelope).toEqual(env(3));
+  });
  it('queues an initial backup only for the unchanged local revision',async()=>{
    const {queuePendingCloud,readPendingCloud}=await import('./storage');
    database({current:env(2)});

@@ -8,6 +8,13 @@ const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestor
 
 initializeApp();
 const store = getFirestore();
+const {pruneChunkGeneration}=require('./chunkRetention');
+// Disabled in clients until this callable and matching rules are deployed.
+exports.pruneOwnChunkGeneration=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:300},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  try {return await pruneChunkGeneration(store,request.auth.uid,request.data);}
+  catch {throw new HttpsError('failed-precondition','Bereinigung konnte nicht sicher bestätigt werden.');}
+});
 const hmacKey = defineSecret('PASSMANAGER_REDEMPTION_HMAC_KEY');
 // The Android WebView has not yet integrated a native Firebase App Check
 // provider. Firebase Authentication, admin claims, server-only secrets and

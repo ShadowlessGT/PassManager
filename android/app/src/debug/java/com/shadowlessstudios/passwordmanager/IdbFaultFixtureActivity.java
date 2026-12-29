@@ -16,12 +16,14 @@ public class IdbFaultFixtureActivity extends Activity {
         String hardware=android.os.Build.HARDWARE.toLowerCase(java.util.Locale.ROOT);
         if(!hardware.contains("ranchu") && !hardware.contains("goldfish")){finish();return;}
         String mode=getIntent().getStringExtra("mode");
+        String run=getIntent().getStringExtra("run");
+        if(run==null || !run.matches("[a-f0-9-]{36}")){finish();return;}
         if(!"before-write".equals(mode) && !"after-write".equals(mode) && !"migration".equals(mode) && !"verify".equals(mode)){finish();return;}
         web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);
         web.addJavascriptInterface(new Object(){
             @JavascriptInterface public void report(String value) {
                 if(value==null || !value.matches("before-write|after-write|migration|verified|failed"))return;
-                try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"p016-idb-status"))) {
+                try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"p016-idb-status-"+run))) {
                     out.write(value.getBytes(StandardCharsets.UTF_8));out.getFD().sync();
                 }catch(Exception ignored){}
             }

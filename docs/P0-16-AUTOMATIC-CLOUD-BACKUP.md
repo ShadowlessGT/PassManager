@@ -8,6 +8,10 @@ Der standardmäßig deaktivierte Chunk-Kandidat prüft SHA-256, unveränderliche
 
 Der bisherige Dokumentpfad bereinigt historische Generationen begrenzt und schützt authentifizierte Kopien. Bei zu großen oder nicht verifizierbaren Historien bleibt die Bereinigung aus. Der Chunk-Pfad besitzt noch keine freigegebene Bereinigung. Die Warteschlange läuft beim App-Start weiter. Ein nativer Hintergrunddienst ist nicht vorhanden.
 
+Die neue Quellcode-Implementierung enthält einen standardmäßig deaktivierten Chunk-Bereinigungsaufruf. Er prüft den aktuellen Kopf, die Aufbewahrungsregeln, zwei geschützte Generationen und die Ciphertext-Digests vor einer atomaren Löschung der Teile. Das Manifest bleibt als Verbindung in der Historie erhalten. Der Server kann AES-GCM ohne Master-Schlüssel nicht selbst prüfen. Die lokale Prüfung durch den autorisierten Client bleibt erforderlich.
+
+Die verschlüsselte Warteschlange bewahrt bis zu 32 ausstehende Änderungen in Reihenfolge. Bei voller Warteschlange wird der lokale Schreibvorgang abgewiesen. Leere Tresore ersetzen keine gefüllte Cloud-Sicherung. Der Worker setzt bei geöffnetem oder erneut gestarteten Client fort.
+
 Die Funktion erfordert eine erneute ausdrückliche Einwilligung für vollständige Sicherungen einschließlich Bildern. Bereits vorhandene ältere Aktivierungen gelten ohne diese Einwilligung als deaktiviert. Ausschließlich lokal verschlüsselte Envelopes werden zusammen mit UID und erwarteter Cloud-Revision im lokalen Transaktions-Outbox-Eintrag vorgemerkt.
 
 Der Vordergrundprozess prüft die Warteschlange beim Start, bei Online-Ereignissen und regelmäßig. Er prüft UID und Revision, lädt transaktional hoch und liest vom Server zur Bestätigung zurück. Ein wiederholter identischer Upload ist idempotent. Bei Konflikt bleibt der Auftrag erhalten. Bei Kontowechsel erfolgt kein Upload für das alte Konto. Leere Tresore werden nicht automatisch hochgeladen. Ein neuerer lokaler Auftrag kann einen älteren zusammenfassen.

@@ -21,14 +21,25 @@ public class ParolaVaultReplica extends Plugin {
             call.resolve(result);
         } catch(Exception e) {call.reject("Network status unavailable.");}
     }
-    private File directory() throws IOException {
+    private File directory(boolean create) throws IOException {
         File dir = new File(getContext().getNoBackupFilesDir(), "vault-replica");
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Storage unavailable");
+        if (create && !dir.isDirectory()) {
+            if(!dir.mkdirs())throw new IOException("Storage unavailable");
+            DurableFiles.syncDirectory(getContext().getNoBackupFilesDir());
+        }
         return dir;
     }
-    private File generation(String id) throws IOException {
+    private File generation(String id,boolean create) throws IOException {
         if (id == null || !id.matches("[0-9]{13}-[a-f0-9-]{36}")) throw new IOException("Invalid identifier");
-        return new File(directory(), id + ".json");
+        return new File(directory(create), id + ".json");
+    }
+    private static byte[] readImmutable(File file) throws IOException {
+        if(!file.isFile() || file.length()>100000000)throw new IOException();
+        try(InputStream in=new FileInputStream(file);ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+            byte[] buffer=new byte[65536];int n;
+            while((n=in.read(buffer))!=-1){if(out.size()+n>100000000)throw new IOException();out.write(buffer,0,n);}
+            return out.toByteArray();
+        }
     }
     @PluginMethod public void openForensic(PluginCall call) {
         try {
@@ -49,7 +60,7 @@ public class ParolaVaultReplica extends Plugin {
                     env.optString("ciphertext").length() < 20) throw new IOException();
                 String id = String.format(Locale.US, "%013d", System.currentTimeMillis()) + "-" + UUID.randomUUID();
                 byte[] bytes = raw.getBytes(StandardCharsets.UTF_8);
-                EncryptedReplicaWriter.write(generation(id),bytes,phase -> {});
+                EncryptedReplicaWriter.write(generation(id,true),bytes,phase -> {});
                 // Never prune during a save. A later retention pass must preserve
                 // independently verified recovery generations.
                 JSObject result = new JSObject();
@@ -63,7 +74,8 @@ public class ParolaVaultReplica extends Plugin {
     @PluginMethod public void list(PluginCall call) {
         synchronized (ParolaVaultReplica.class) {
             try {
-                String[] files = directory().list((dir, name) -> name.length() == 55 && name.endsWith(".json") && name.substring(0,50).matches("[0-9]{13}-[a-f0-9-]{36}"));
+                File dir=directory(false);
+                String[] files = dir.exists()?dir.list((d, name) -> name.length() == 55 && name.endsWith(".json") && name.substring(0,50).matches("[0-9]{13}-[a-f0-9-]{36}")):new String[0];
                 if (files == null) throw new IOException();
                 Arrays.sort(files, Collections.reverseOrder());
                 JSObject result = new JSObject();
@@ -77,7 +89,7 @@ public class ParolaVaultReplica extends Plugin {
     @PluginMethod public void read(PluginCall call) {
         synchronized (ParolaVaultReplica.class) {
             try {
-                byte[] bytes = new AtomicFile(generation(call.getString("id"))).readFully();
+                byte[] bytes = readImmutable(generation(call.getString("id"),false));
                 JSObject result = new JSObject();
                 result.put("envelope", new String(bytes, StandardCharsets.UTF_8));
                 call.resolve(result);
@@ -90,7 +102,7 @@ public class ParolaVaultReplica extends Plugin {
             try {
                 org.json.JSONArray ids=call.getArray("ids"), keep=call.getArray("protectedIds");
                 String salt=call.getString("salt");
-                pruneFiles(directory(),ids,keep,salt);
+                pruneFiles(directory(false),ids,keep,salt);
                 call.resolve();
             } catch(Exception e) {call.reject("Retention could not be safely completed.");}
         }
@@ -103,7 +115,7 @@ public class ParolaVaultReplica extends Plugin {
                 for(int i=0;i<keep.length();i++) {
                     String id=keep.getString(i);
                     if(!id.matches("[0-9]{13}-[a-f0-9-]{36}"))throw new IOException();
-                    JSONObject env=new JSONObject(new String(new AtomicFile(new File(directory,id+".json")).readFully(),StandardCharsets.UTF_8));
+                    JSONObject env=new JSONObject(new String(readImmutable(new File(directory,id+".json")),StandardCharsets.UTF_8));
                     if(!salt.equals(env.optString("salt")))throw new IOException();
                     protectedIds.add(id);
                     protectedNonces.add(env.optString("nonce"));
@@ -114,7 +126,7 @@ public class ParolaVaultReplica extends Plugin {
                     String id=ids.getString(i);
                     if(protectedIds.contains(id) || !id.matches("[0-9]{13}-[a-f0-9-]{36}"))throw new IOException();
                     AtomicFile file=new AtomicFile(new File(directory,id+".json"));
-                    JSONObject env=new JSONObject(new String(file.readFully(),StandardCharsets.UTF_8));
+                    JSONObject env=new JSONObject(new String(readImmutable(file.getBaseFile()),StandardCharsets.UTF_8));
                     if(!salt.equals(env.optString("salt")))throw new IOException();
                     candidates.add(file);
                 }
@@ -122,5 +134,6 @@ public class ParolaVaultReplica extends Plugin {
                     file.delete();
                     if(file.getBaseFile().exists())throw new IOException();
                 }
+                if(!candidates.isEmpty())DurableFiles.syncDirectory(directory);
     }
 }
