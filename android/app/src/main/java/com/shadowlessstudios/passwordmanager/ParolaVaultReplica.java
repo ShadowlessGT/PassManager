@@ -40,8 +40,6 @@ public class ParolaVaultReplica extends Plugin {
     }
     @PluginMethod public void save(PluginCall call) {
         synchronized (ParolaVaultReplica.class) {
-            AtomicFile atomic = null;
-            FileOutputStream stream = null;
             try {
                 String raw = call.getString("envelope");
                 if (raw == null || raw.length() > 100000000) throw new IOException();
@@ -50,24 +48,14 @@ public class ParolaVaultReplica extends Plugin {
                     env.optString("salt").length() != 24 || env.optString("nonce").length() != 16 ||
                     env.optString("ciphertext").length() < 20) throw new IOException();
                 String id = String.format(Locale.US, "%013d", System.currentTimeMillis()) + "-" + UUID.randomUUID();
-                atomic = new AtomicFile(generation(id));
                 byte[] bytes = raw.getBytes(StandardCharsets.UTF_8);
-                // Reserve space for filesystem metadata and the active database transaction.
-                long reserve=5L*1024*1024;
-                if(directory().getUsableSpace()<bytes.length+reserve) throw new IOException("Insufficient storage");
-                stream = atomic.startWrite();
-                stream.write(bytes);
-                stream.getFD().sync();
-                atomic.finishWrite(stream);
-                stream = null;
-                if (!Arrays.equals(bytes, atomic.readFully())) throw new IOException();
+                EncryptedReplicaWriter.write(generation(id),bytes,phase -> {});
                 // Never prune during a save. A later retention pass must preserve
                 // independently verified recovery generations.
                 JSObject result = new JSObject();
                 result.put("id", id);
                 call.resolve(result);
             } catch (Exception e) {
-                if (atomic != null && stream != null) atomic.failWrite(stream);
                 call.reject("Encrypted replica could not be saved or verified.");
             }
         }
@@ -96,25 +84,43 @@ public class ParolaVaultReplica extends Plugin {
             } catch (Exception e) { call.reject("Replica could not be read."); }
         }
     }
-
-    // Called only for an explicit local erase or after a verified password rotation.
-    @PluginMethod public void purge(PluginCall call) {
+    /** The caller must authenticate every candidate and both protected copies with the vault key. */
+    @PluginMethod public void prune(PluginCall call) {
         synchronized (ParolaVaultReplica.class) {
             try {
-                String keep = call.getString("keepSalt");
-                File[] files = directory().listFiles((dir, name) -> name.length() == 55 && name.endsWith(".json") && name.substring(0,50).matches("[0-9]{13}-[a-f0-9-]{36}"));
-                if (files == null) throw new IOException();
-                for (File file : files) {
-                    AtomicFile atomic = new AtomicFile(file);
-                    if (keep != null) {
-                        JSONObject env = new JSONObject(new String(atomic.readFully(), StandardCharsets.UTF_8));
-                        if (keep.equals(env.optString("salt"))) continue;
-                    }
-                    atomic.delete();
-                    if (file.exists()) throw new IOException();
-                }
+                org.json.JSONArray ids=call.getArray("ids"), keep=call.getArray("protectedIds");
+                String salt=call.getString("salt");
+                pruneFiles(directory(),ids,keep,salt);
                 call.resolve();
-            } catch (Exception e) { call.reject("Replica cleanup incomplete."); }
+            } catch(Exception e) {call.reject("Retention could not be safely completed.");}
         }
+    }
+    static void pruneFiles(File directory,org.json.JSONArray ids,org.json.JSONArray keep,String salt) throws Exception {
+                if(ids==null || keep==null || ids.length()>256 || keep.length()!=2 || salt==null || salt.length()!=24 ||
+                    keep.getString(0).equals(keep.getString(1))) throw new IOException();
+                Set<String> protectedIds=new HashSet<>();
+                Set<String> protectedNonces=new HashSet<>();
+                for(int i=0;i<keep.length();i++) {
+                    String id=keep.getString(i);
+                    if(!id.matches("[0-9]{13}-[a-f0-9-]{36}"))throw new IOException();
+                    JSONObject env=new JSONObject(new String(new AtomicFile(new File(directory,id+".json")).readFully(),StandardCharsets.UTF_8));
+                    if(!salt.equals(env.optString("salt")))throw new IOException();
+                    protectedIds.add(id);
+                    protectedNonces.add(env.optString("nonce"));
+                }
+                if(protectedNonces.size()!=2 || protectedNonces.contains(""))throw new IOException();
+                List<AtomicFile> candidates=new ArrayList<>();
+                for(int i=0;i<ids.length();i++) {
+                    String id=ids.getString(i);
+                    if(protectedIds.contains(id) || !id.matches("[0-9]{13}-[a-f0-9-]{36}"))throw new IOException();
+                    AtomicFile file=new AtomicFile(new File(directory,id+".json"));
+                    JSONObject env=new JSONObject(new String(file.readFully(),StandardCharsets.UTF_8));
+                    if(!salt.equals(env.optString("salt")))throw new IOException();
+                    candidates.add(file);
+                }
+                for(AtomicFile file:candidates) {
+                    file.delete();
+                    if(file.getBaseFile().exists())throw new IOException();
+                }
     }
 }

@@ -6,7 +6,7 @@ type Replica = {
   save(options:{envelope:string}):Promise<{id:string}>;
   list():Promise<{ids:string[]}>;
   read(options:{id:string}):Promise<{envelope:string}>;
-  purge(options:{keepSalt?:string}):Promise<void>;
+  prune(options:{ids:string[];protectedIds:string[];salt:string}):Promise<void>;
 };
 const replica=registerPlugin<Replica>('ParolaVaultReplica');
 export const replicaAvailable=()=>Capacitor.getPlatform()==='android' && Capacitor.isPluginAvailable('ParolaVaultReplica');
@@ -21,8 +21,9 @@ export async function listReplicas():Promise<string[]> {
 export async function readReplica(id:string):Promise<EncryptedEnvelope> {
   return JSON.parse((await replica.read({id})).envelope) as EncryptedEnvelope;
 }
-export async function purgeReplicas(keepSalt?:string) {
-  if(replicaAvailable()) await replica.purge({keepSalt});
+export async function pruneReplicas(ids:string[],protectedIds:string[],salt?:string):Promise<void> {
+  if(!salt || !replicaAvailable())throw new Error('Native Aufbewahrungsprüfung fehlt.');
+  for(let i=0;i<ids.length;i+=256)await replica.prune({ids:ids.slice(i,i+256),protectedIds,salt});
 }
 
 export async function openNativeForensic():Promise<void> {

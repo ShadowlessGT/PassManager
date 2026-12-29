@@ -16,6 +16,8 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import RecoveryPanel from '/src/RecoveryPanel';
 import {readLocalVault,createLocalVault,writeLocalVault,saveLocalSnapshot,listLocalSnapshots,readLocalSnapshot,inspectLocalVault} from '/src/storage';
+import {listStoredGenerations} from '/src/storage';
+import {maintainLocalRetention} from '/src/vaultRetention';
 import {newVault,blankEntry} from '/src/types';
 import {encryptVault,decryptVault,deriveVaultKey,newSalt} from '/src/crypto';
 import {savePreferences,loadPreferences} from '/src/preferences';
@@ -81,6 +83,16 @@ const run=async()=>{
  check(JSON.stringify(await readLocalVault())===JSON.stringify(env),'current unchanged');
  check(JSON.stringify(await readLocalSnapshot((await listLocalSnapshots())[0].id))===JSON.stringify(env),'snapshot unchanged');
  check(localStorage.getItem('qa-backup')===JSON.stringify(env),'cloud unchanged');
+ let current=env;
+ for(let i=0;i<25;i++){
+   const next=await encryptVault({...newVault(),entries:[{...blankEntry(),title:'Retention '+i}]},key,salt);
+   await writeLocalVault(next,current);current=next;
+ }
+ const before=await listStoredGenerations();
+ await maintainLocalRetention(key,salt);
+ const after=await listStoredGenerations();
+ check(after.length<before.length && after.length>=20,'authenticated retention');
+ check((await decryptVault(await readLocalVault(),key)).entries[0].title==='Retention 24','active retained');
  return 'PASS';
 };
 run().then(result=>parent.postMessage({id:phase,result},'*')).catch(e=>parent.postMessage({id:phase,result:'FAIL '+e.message},'*'));

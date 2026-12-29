@@ -89,13 +89,23 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
           const old=metadata.result as GenerationMetadata|undefined;
           if(old && (old.format!=='parola-encrypted-v1' || !Number.isSafeInteger(old.revision) || old.revision<1 ||
             !old.vaultId || !old.generationId || old.sha256!==expectedDigest)) {conflict=true;tx.abort();return;}
-          const next=generationMetadata(digest,old);
-          store.put(current,'recovery:'+(old?.generationId??crypto.randomUUID()));
-          store.put(envelope,'generation:'+next.generationId);
-          store.put(next,'vault-meta:generation:'+next.generationId);
-          store.put(next,ACTIVE_META);
-          if (pending) store.put(pending,'cloud-outbox:'+pending.uid);
-          store.put(envelope,KEY);
+          const commit=()=>{
+            const next=generationMetadata(digest,old);
+            if(!old)store.put(current,'recovery:'+crypto.randomUUID());
+            store.put(envelope,'generation:'+next.generationId);
+            store.put(next,'vault-meta:generation:'+next.generationId);
+            store.put(next,ACTIVE_META);
+            if (pending) store.put(pending,'cloud-outbox:'+pending.uid);
+            store.put(envelope,KEY);
+          };
+          if(!old){commit();return;}
+          if(!/^[a-f0-9-]{36}$/.test(old.generationId)){conflict=true;tx.abort();return;}
+          const prior=store.get('generation:'+old.generationId);
+          prior.onsuccess=()=>{
+            if(prior.result && JSON.stringify(prior.result)!==JSON.stringify(current)){conflict=true;tx.abort();return;}
+            if(!prior.result)store.add(current,'generation:'+old.generationId);
+            commit();
+          };
         };
       };
       tx.oncomplete=()=>resolve();
@@ -105,9 +115,7 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
   } finally { db.close(); }
 }
 
-/** Atomic master-password rotation: remove all older password-derived local
- * ciphertext copies. Never leave an old recovery copy accessible with old key.
- */
+/** Rotate atomically while retaining older encrypted generations for recovery. */
 export async function replaceVaultAfterPasswordChange(envelope: EncryptedEnvelope, expected: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
   // Old copies remain recoverable with their original password.
   await writeLocalVault(envelope,expected,pending);
@@ -369,4 +377,29 @@ export async function listStoredGenerations():Promise<string[]> {
 export async function readStoredGeneration(key:string):Promise<EncryptedEnvelope|null> {
   if(!/^generation:[a-f0-9-]{36}$/.test(key))throw new Error('Ungültige Generation.');
   return (await transaction('readonly',store=>store.get(key)))??null;
+}
+
+/** Delete only explicitly authenticated historical generations while retaining two protected copies. */
+export async function pruneStoredGenerations(ids:string[],protectedIds:string[],salt:string):Promise<void> {
+  const valid=(id:string)=>/^(generation|recovery):[a-f0-9-]{36}$/.test(id);
+  if(protectedIds.length<2 || new Set(protectedIds).size<2 || !protectedIds.every(valid) ||
+    !ids.every(valid) || ids.some(id=>protectedIds.includes(id)))throw new Error('Ungültige Aufbewahrungsprüfung.');
+  const db=await connect();
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      const active=store.get(KEY),meta=store.get(ACTIVE_META);
+      const protectedReads=protectedIds.map(id=>store.get(id));
+      protectedReads[protectedReads.length-1].onsuccess=()=>{
+        if(active.result?.salt!==salt || !meta.result || protectedReads.some(r=>!r.result || r.result.salt!==salt) ||
+          new Set(protectedReads.map(r=>r.result?.nonce)).size<2) {tx.abort();return;}
+        const activeId='generation:'+((meta.result as GenerationMetadata).generationId);
+        if(ids.includes(activeId)){tx.abort();return;}
+        for(const id of ids)store.delete(id);
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error??new Error('Aufbewahrung abgebrochen.'));
+      tx.onerror=()=>reject(tx.error??new Error('Aufbewahrungsfehler.'));
+    });
+  } finally {db.close();}
 }

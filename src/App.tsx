@@ -2,6 +2,7 @@ import {StorageStatus} from './StorageStatus';
 import {readCloudState,writeCloudState,verifiedCloudState,setCloudConsent} from './backupStatus';
 import {cloudNetworkAllowed,setWifiOnly,wifiOnlyEnabled} from './cloudNetwork';
 import {cloudCiphertextFits} from './chunkedCloud';
+import {maintainLocalRetention} from './vaultRetention';
 import { inspectLocalVault } from './storage';
 import { listReplicas, saveReplica } from './vaultReplica';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -868,6 +869,7 @@ export default function App() {
           expectedRevision:cloudState.revision,count:next.entries.length,sourceNonce:encrypted.nonce} : undefined;
       await writeLocalVault(encrypted,persistedEnvelope.current,pending);
       persistedEnvelope.current=encrypted;
+      void maintainLocalRetention(activeKey,activeSalt).catch(()=>{/* Retention failure must preserve the saved vault. */});
       if (preferences.autoSnapshotEnabled) {
         // Snapshot errors must never undo a successfully encrypted credential edit.
         try { await saveLocalSnapshot(encrypted,preferences.autoSnapshotRetention,preferences.autoSnapshotIntervalMs); }

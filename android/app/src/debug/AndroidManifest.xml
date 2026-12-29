@@ -2,5 +2,6 @@
     <application>
         <!-- Synthetic fixture, available only in debug builds on the test emulator. -->
         <activity android:name=".ForensicFixtureActivity" android:exported="true" />
+        <activity android:name=".StorageFaultFixtureActivity" android:exported="true" />
     </application>
 </manifest>
