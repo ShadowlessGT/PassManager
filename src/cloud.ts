@@ -78,12 +78,16 @@ function cloudDeviceId():string {
   return id;
 }
 
-export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:string|null,expectedUid:string):Promise<void> {
+export async function cloudUpload(envelope:EncryptedEnvelope,expectedRevision:string|null,expectedUid:string,isAllowed?:()=>boolean):Promise<void> {
   await auth?.authStateReady();
   const uid=requireCloudUser();
   if(uid!==expectedUid)throw new Error('ACCOUNT_CHANGED');
-  if(chunkedCloudEnabled) {await uploadChunked(db!,uid,cloudUid,envelope,expectedRevision,cloudDeviceId()); return;}
-  await uploadEncryptedGeneration(db!,uid,cloudUid,envelope,expectedRevision);
+  const authorizedUid=()=>isAllowed && !isAllowed()?null:cloudUid();
+  if(chunkedCloudEnabled) {
+    if(import.meta.env.VITE_DELETE_ACCOUNT_BACKEND!=='functions')throw new Error('CLOUD_BACKEND_REQUIRED');
+    await uploadChunked(db!,uid,authorizedUid,envelope,expectedRevision,cloudDeviceId()); return;
+  }
+  await uploadEncryptedGeneration(db!,uid,authorizedUid,envelope,expectedRevision);
 }
 
 export async function cloudDownload(expectedUid:string): Promise<EncryptedEnvelope | null> {

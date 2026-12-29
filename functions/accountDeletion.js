@@ -8,9 +8,9 @@
 async function removeOwnAccount(uid, db = require('firebase-admin/firestore').getFirestore(), auth = require('firebase-admin/auth').getAuth()) {
   if (!uid || typeof uid !== 'string') throw new Error('Missing authenticated user identity');
   const vault = db.doc('vaults/' + uid);
-  const generations = await vault.collection('generations').get();
-  for (const generation of generations.docs) await generation.ref.delete();
-  await vault.delete();
+  // Includes nested chunk parts, even if a staging upload never created its manifest.
+  // recursiveDelete is scoped to this authenticated user's vault subtree.
+  await db.recursiveDelete(vault);
   await db.doc('accessEntitlements/' + uid).delete();
   await db.doc('redemptionAttempts/' + uid).delete();
   // Remove the authenticated account's own purchase binding. The actual

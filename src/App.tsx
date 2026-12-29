@@ -729,7 +729,7 @@ export default function App() {
         if(vaultRevision(remote)!==vaultRevision(pending.envelope)) {
           if(vaultRevision(remote)!==pending.expectedRevision) throw new Error('CLOUD_CONFLICT');
           if(cloudUid()!==uid || !readCloudState(uid).enabled) return;
-          await cloudUpload(pending.envelope,pending.expectedRevision,uid);
+          await cloudUpload(pending.envelope,pending.expectedRevision,uid,()=>readCloudState(uid).enabled);
           remote=await cloudDownload(uid);
         }
         if(!remote || vaultRevision(remote)!==vaultRevision(pending.envelope)) throw new Error('Cloud verification failed');
@@ -739,6 +739,7 @@ export default function App() {
         cloudRetryFailures.current=0; cloudRetryAfter.current=0; cloudBlockedRevision.current=null;
         if(!stopped){setCloudPending(false);setBackupStatusVersion(v=>v+1);}
       } catch (error) {
+        if(cloudUid()!==uid || !readCloudState(uid).enabled)return;
         if(revision && error instanceof Error && ['CLOUD_CONFLICT','CLOUD_TOO_LARGE','CLOUD_EMPTY'].includes(error.message)) {
           cloudBlockedRevision.current=revision;
           if(!stopped)setCloudWait(error.message==='CLOUD_EMPTY'?'Leere Tresore ersetzen keine Cloud-Sicherung.':error.message==='CLOUD_TOO_LARGE'?'Tresor überschreitet das Cloud-Limit.':'Cloud-Konflikt. Bitte Sicherungsstände prüfen.');
