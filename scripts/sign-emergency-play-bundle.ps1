@@ -2,6 +2,8 @@ param(
     [string]$SigningVault = (Join-Path $env:LOCALAPPDATA 'ShadowlessPlayAutomation\parola-signing.dpapi.json')
 )
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1') -ErrorAction Stop
+Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root 'android\app\build\outputs\bundle\emergency\app-emergency.aab'
 if (-not (Test-Path -LiteralPath $source)) { throw 'Build :app:bundleEmergency first.' }
