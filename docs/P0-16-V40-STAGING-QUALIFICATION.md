@@ -1,5 +1,7 @@
 # P0.16 – Version 40: Staging-Qualifizierung
 
+Der aktuelle Stand der separat eingerichteten Spark-Umgebung und die verbleibenden Freigabeblocker stehen in [Firebase-Staging](P0-16-FIREBASE-STAGING-SETUP.md). Die folgenden Angaben dokumentieren den früheren Prüfstand.
+
 ## Entscheidung
 
 **NO-GO für die kontrollierte interne Veröffentlichung zum jetzigen Stand.** Die lokalen Integrationsprüfungen sind bestanden. Eine separate, autorisierte Firebase-Staging-Umgebung mit echten Firebase-ID-Tokens und den vorgesehenen Laufzeitberechtigungen ist nicht nachgewiesen. Das zugängliche Projektverzeichnis zeigte nur `password-manager-parola` für Parola. Dieses Produktionsprojekt wurde nicht als Testumgebung verwendet. Es wurden keine Cloud-Ressourcen angelegt oder geändert.

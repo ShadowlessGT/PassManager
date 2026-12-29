@@ -455,6 +455,11 @@ android/gradle-local.err
 *.pem
 
 /deploy.local.env
+/.env.p016-staging.local
+/dist-p016-staging/
+/tools/p016-staging-local/
+/scripts/p016-dpapi/obj/
+/scripts/p016-dpapi/bin/
 /site-dist/
 
 # Signed OTA releases are generated locally, not committed to GitHub

@@ -1,1 +1,1 @@
-{"projects":{"default":"password-manager-parola"}}
+{"projects":{"staging":"parola-manager-staging","production":"password-manager-parola"}}

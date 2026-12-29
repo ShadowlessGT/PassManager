@@ -37,6 +37,12 @@ require(fingerprint and fingerprint.group(1).replace(':', '').upper() == EXPECTE
 with zipfile.ZipFile(args.aab) as bundle:
     require(bundle.testzip() is None, 'Corrupt ZIP')
     require(any(re.match(r'META-INF/[^/]+\.(RSA|DSA|EC)$', n) for n in bundle.namelist()), 'Missing signature block')
+    staging_env = ROOT / '.env.p016-staging.local'
+    if staging_env.exists():
+        staging = dict(line.split('=', 1) for line in staging_env.read_text(encoding='utf-8').splitlines() if '=' in line)
+        forbidden = [staging[k].encode() for k in ('VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_APP_ID') if staging.get(k)]
+        require(not any(any(value in bundle.read(name) for value in forbidden) for name in bundle.namelist() if not name.endswith('/')),
+                'Staging configuration found in production AAB')
     prefix = 'base/assets/public/'
     marker = json.loads(bundle.read(prefix + 'parola-p016-build.json'))
     require(marker == {'versionCode': 40, 'mode': 'p016-v40', 'chunkedCloud': True,
