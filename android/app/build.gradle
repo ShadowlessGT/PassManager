@@ -18,6 +18,10 @@ android {
             versionCode 42
             versionName "0.7.24"
         }
+        if (project.hasProperty('p021Candidate')) {
+            versionCode 43
+            versionName "0.7.25"
+        }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -82,7 +86,21 @@ androidComponents {
 }
 
 // Candidate assets are generated under build/, leaving the V40 assets intact.
-if (project.hasProperty('p018Candidate')) {
+if (project.hasProperty('p021Candidate')) {
+    def candidateWeb = rootProject.file('../dist-p021-v43')
+    def candidateAssets = layout.buildDirectory.dir('generated/p021Assets')
+    def prepareCandidateAssets = tasks.register('prepareP021CandidateAssets', Sync) {
+        from('src/main/assets') { exclude 'public/**' }
+        from(candidateWeb) { into 'public' }
+        into candidateAssets
+        doFirst {
+            if (!new File(candidateWeb, 'parola-p021-build.json').exists())
+                throw new GradleException('Run node scripts/build-p021-v43.mjs first.')
+        }
+    }
+    android.sourceSets.main.assets.srcDirs = [candidateAssets]
+    tasks.named('preBuild').configure { dependsOn prepareCandidateAssets }
+} else if (project.hasProperty('p018Candidate')) {
     def candidateWeb = rootProject.file('../dist-p018-v42')
     def candidateAssets = layout.buildDirectory.dir('generated/p018Assets')
     def prepareCandidateAssets = tasks.register('prepareP018CandidateAssets', Sync) {
@@ -115,6 +133,12 @@ if (project.hasProperty('p018Candidate')) {
 // A regular V40 release must contain the explicitly configured web bundle.
 tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
     doFirst {
+        if (project.hasProperty('p021Candidate')) {
+            def config = new groovy.json.JsonSlurper().parse(rootProject.file('../dist-p021-v43/parola-p021-build.json'))
+            if (config.versionCode != 43 || config.accountSync != true || config.publication != false)
+                throw new GradleException('Invalid P0.21 candidate web configuration.')
+            return
+        }
         if (project.hasProperty('p018Candidate')) {
             def config = new groovy.json.JsonSlurper().parse(rootProject.file('../dist-p018-v42/parola-p018-build.json'))
             if (config.versionCode != 42 || config.incrementalCandidate != true || config.publication != false)

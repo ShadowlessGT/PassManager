@@ -6,7 +6,7 @@ service cloud.firestore {
       return !incrementalActive(uid) && !incrementalFrozen(uid) && get(/databases/$(database)/documents/cloudFormatAccess/$(uid)).data.state == 'enabled';
     }
     function incrementalActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/incrementalHeads/current); }
-    function incrementalAllowed(uid) { return get(/databases/$(database)/documents/incrementalAccess/$(uid)).data.state == 'enabled'; }
+    function incrementalAllowed(uid) { return !incrementalFrozen(uid); }
     function incrementalFrozen(uid) {
       return exists(/databases/$(database)/documents/incrementalAccess/$(uid)) &&
         get(/databases/$(database)/documents/incrementalAccess/$(uid)).data.state == 'frozen';
@@ -17,6 +17,48 @@ service cloud.firestore {
     }
     match /incrementalGcLocks/{uid} { allow read, write: if false; }
     function syncId(v) { return v is string && v.matches('^[a-zA-Z0-9_-]{1,128}$'); }
+    function validSyncRoot(uid, h) {
+      let r = get(/databases/$(database)/documents/vaults/$(uid)/incrementalObjects/$(h.root.revision)).data.context;
+      let k = get(/databases/$(database)/documents/vaults/$(uid)/incrementalKeys/$(h.keyId)).data;
+      return h.root.keys().hasOnly(['kind','objectId','revision','parents'])
+        && h.root.kind == 'manifest' && h.root.objectId == 'root' && syncId(h.root.revision)
+        && h.root.parents is list && h.root.parents.size() <= 1
+        && r.uid == uid && r.vaultId == h.vaultId && r.kind == 'manifest' && r.objectId == 'root'
+        && r.revision == h.root.revision && r.parents == h.root.parents
+        && k.uid == uid && k.vaultId == h.vaultId && k.keyId == h.keyId;
+    }
+    function legacySyncToken(uid) {
+      let chunk = /databases/$(database)/documents/vaults/$(uid)/chunkHeads/current;
+      let root = /databases/$(database)/documents/vaults/$(uid);
+      return exists(chunk) ? get(chunk).data.token :
+        (exists(root) ? get(root).data.envelope.nonce + ':' + string(get(root).data.envelope.updatedAt) : null);
+    }
+    function validSyncHead(uid) {
+      let h = request.resource.data;
+      let c = getAfter(/databases/$(database)/documents/vaults/$(uid)/incrementalCommits/$(h.root.revision)).data;
+      return h.keys().hasOnly(['vaultId','keyId','root','sequence','deviceId','updatedAt','baseline','protocol'])
+        && h.protocol == 2 && syncId(h.vaultId) && syncId(h.keyId) && syncId(h.deviceId)
+        && h.sequence is int && h.updatedAt == request.time && validSyncRoot(uid,h)
+        && !exists(/databases/$(database)/documents/vaults/$(uid)/incrementalCommits/$(h.root.revision))
+        && c.vaultId == h.vaultId && c.keyId == h.keyId && c.root == h.root
+        && c.sequence == h.sequence && c.deviceId == h.deviceId && c.protocol == 2
+        && c.baseline == h.baseline && c.createdAt == request.time;
+    }
+    function validSyncTransition(uid) {
+      let h = request.resource.data;
+      let old = resource.data;
+      let key = get(/databases/$(database)/documents/vaults/$(uid)/incrementalKeys/$(h.keyId)).data;
+      return h.vaultId == old.vaultId && h.sequence == old.sequence + 1
+        && h.root.parents == [old.root.revision] && h.baseline == old.get('baseline',null)
+        && (h.keyId == old.keyId || (key.format == 2 && key.previous.keyId == old.keyId));
+    }
+    function legacyArchivePreserved(uid) {
+      let chunk = /databases/$(database)/documents/vaults/$(uid)/chunkHeads/current;
+      let root = /databases/$(database)/documents/vaults/$(uid);
+      let archive = /databases/$(database)/documents/vaults/$(uid)/incrementalLegacyArchives/root;
+      return exists(chunk) ? getAfter(archive).data.chunkHead == get(chunk).data.generationId :
+        (!exists(root) || getAfter(archive).data.envelope == get(root).data.envelope);
+    }
     function chunkActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/chunkHeads/current); }
     function validRootVersion(uid) {
       let n=request.resource.data;
@@ -158,12 +200,42 @@ service cloud.firestore {
       allow read: if owner(uid);
       allow write: if false;
     }
-    // P0.17 is dormant until a server administrator grants the individual account.
+    // Existing freezes remain effective. Ordinary accounts need no administrative grant.
     match /incrementalAccess/{uid} { allow read: if owner(uid); allow write: if false; }
     match /incrementalQualificationAccounts/{uid} { allow read, write: if false; }
     match /vaults/{uid}/incrementalDevices/{deviceId} { allow read: if owner(uid); allow write: if false; }
-    match /vaults/{uid}/incrementalHeads/{head} { allow read: if owner(uid); allow write: if false; }
-    match /vaults/{uid}/incrementalCommits/{revision} { allow read: if owner(uid); allow write: if false; }
+    match /vaults/{uid}/incrementalLegacyArchives/root {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && incrementalAllowed(uid) && !incrementalActive(uid)
+        && ((request.resource.data.keys().hasOnly(['envelope']) && !chunkActive(uid)
+          && request.resource.data.envelope == get(/databases/$(database)/documents/vaults/$(uid)).data.envelope) ||
+          (request.resource.data.keys().hasOnly(['chunkHead']) && chunkActive(uid)
+          && request.resource.data.chunkHead == get(/databases/$(database)/documents/vaults/$(uid)/chunkHeads/current).data.generationId));
+      allow update, delete: if false;
+    }
+    match /vaults/{uid}/incrementalHeads/{head} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && incrementalAllowed(uid) && incrementalGcUnlocked(uid) && head == 'current'
+        && validSyncHead(uid) && request.resource.data.sequence == 1
+        && request.resource.data.root.parents.size() == 0 && request.resource.data.baseline == legacySyncToken(uid)
+        && legacyArchivePreserved(uid);
+      allow update: if owner(uid) && incrementalAllowed(uid) && incrementalGcUnlocked(uid) && head == 'current'
+        && validSyncHead(uid) && validSyncTransition(uid);
+      allow delete: if false;
+    }
+    match /vaults/{uid}/incrementalCommits/{revision} {
+      function matchesHead() {
+        let h = getAfter(/databases/$(database)/documents/vaults/$(uid)/incrementalHeads/current).data;
+        let c = request.resource.data;
+        return c.keys().hasOnly(['vaultId','keyId','root','sequence','deviceId','createdAt','baseline','protocol'])
+          && c.protocol == 2 && c.root.revision == revision && c.createdAt == request.time
+          && h.updatedAt == request.time && h.protocol == 2 && h.vaultId == c.vaultId && h.keyId == c.keyId
+          && h.root == c.root && h.sequence == c.sequence && h.deviceId == c.deviceId && h.baseline == c.baseline;
+      }
+      allow read: if owner(uid);
+      allow create: if owner(uid) && incrementalAllowed(uid) && incrementalGcUnlocked(uid) && matchesHead();
+      allow update, delete: if false;
+    }
     match /vaults/{uid}/incrementalKeys/{keyId} {
       allow read: if owner(uid);
         allow create: if owner(uid) && incrementalAllowed(uid) && incrementalGcUnlocked(uid) && syncId(keyId)

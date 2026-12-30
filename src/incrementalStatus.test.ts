@@ -7,8 +7,8 @@ describe('P0.20 cloud status and backup gate',()=>{
   it('never interprets a head as permission to write',()=>{
     expect(resolveIncrementalStatus('frozen',true)).toBe('frozen');
     expect(resolveIncrementalStatus('frozen',false)).toBe('frozen');
-    expect(resolveIncrementalStatus(undefined,true)).toBe('frozen');
-    expect(resolveIncrementalStatus(undefined,false)).toBe('not-authorized');
+    expect(resolveIncrementalStatus(undefined,true)).toBe('active');
+    expect(resolveIncrementalStatus(undefined,false)).toBe('available');
     expect(resolveIncrementalStatus('enabled',true)).toBe('active');
     expect(resolveIncrementalStatus('enabled',false)).toBe('available');
   });

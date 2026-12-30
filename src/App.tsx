@@ -90,6 +90,8 @@ import { googleSignInErrorText } from './googleAuthError';
 import {incrementalLabEnabled,cloudIncrementalStatus} from './cloud';
 import {incrementalLabOwns} from './incrementalLab';
 import IncrementalLabPanel from './IncrementalLabPanel';
+import {AccountMethods} from './AccountMethods';
+import {DEFAULT_IMAGE_SYNC,type ImageSyncPolicy,type ImageQuality} from './imageSync';
 import {FrozenCloudNotice} from './FrozenCloudNotice';
 import {sameValue} from './incrementalMerge';
 import {SETTINGS_PAGES,pageName,searchSettings,type SettingsPage,type SettingId} from './settingsCatalog';
@@ -448,6 +450,22 @@ export default function App() {
   const [cloudLoginPassword, setCloudLoginPassword] = useState('');
   const [cloudDeletePassword, setCloudDeletePassword] = useState('');
   const ultra=!!cloudAccountUid&&licenseState?.uid===cloudAccountUid&&licenseState.grant.active===true&&(licenseState.grant.expiresAt===null||licenseState.grant.expiresAt>Date.now());
+  const [imageSettings,setImageSettings]=useState<{uid:string;policy:ImageSyncPolicy}|null>(null);
+  useEffect(()=>{
+    if(!cloudAccountUid){setImageSettings(null);return;}
+    let policy=DEFAULT_IMAGE_SYNC;
+    try {
+      const saved=JSON.parse(localStorage.getItem('parola.image-sync:'+cloudAccountUid)??'null');
+      if(saved && typeof saved.enabled==='boolean' && ['compact','high','original'].includes(saved.quality))policy=saved;
+    }catch{/* Keep image synchronization disabled by default. */}
+    setImageSettings({uid:cloudAccountUid,policy});
+  },[cloudAccountUid]);
+  const imagePolicy=ultra&&imageSettings?.uid===cloudAccountUid?imageSettings.policy:DEFAULT_IMAGE_SYNC;
+  function changeImagePolicy(policy:ImageSyncPolicy) {
+    if(!cloudAccountUid || !ultra)return;
+    try{localStorage.setItem('parola.image-sync:'+cloudAccountUid,JSON.stringify(policy));setImageSettings({uid:cloudAccountUid,policy});}
+    catch{setNotice('Bildeinstellung konnte nicht gespeichert werden.');}
+  }
   const [cloudBusy, setCloudBusy] = useState(false);
   const [backupStatusVersion,setBackupStatusVersion]=useState(0);
   const cloudWorkerBusy=useRef(false);
@@ -479,6 +497,7 @@ export default function App() {
   const ignoredWifi=useRef<string|null>(null);
   const [showOCR, setShowOCR] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
+  const preferencesRef=useRef(preferences);preferencesRef.current=preferences;
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(()=>{
     setCloudFormat(null);
@@ -758,7 +777,7 @@ export default function App() {
     cloudRetryAfter.current=0; cloudRetryFailures.current=0; cloudBlockedRevision.current=null;
     const flush=async()=>{
       const uid=cloudUid();
-      if(stopped || !uid || incrementalLabOwns(uid) || cloudWorkerBusy.current || Date.now()<cloudRetryAfter.current || !readCloudState(uid).enabled) return;
+      if(stopped || !uid || incrementalLabEnabled || incrementalLabOwns(uid) || cloudWorkerBusy.current || Date.now()<cloudRetryAfter.current || !readCloudState(uid).enabled) return;
       cloudWorkerBusy.current=true;
       let revision:string|null=null;
       try {
@@ -774,7 +793,7 @@ export default function App() {
         }
         if(!stopped)setCloudWait('');
         await syncPendingCloud(pending,{
-          allowed:()=>cloudUid()===uid && !incrementalLabOwns(uid) && readCloudState(uid).enabled,
+          allowed:()=>cloudUid()===uid && !incrementalLabEnabled && !incrementalLabOwns(uid) && readCloudState(uid).enabled,
           local:readLocalVault,download:()=>cloudDownload(uid),
           upload:(env,expected)=>cloudUpload(env,expected,uid,()=>readCloudState(uid).enabled),
           verified:(remote,count)=>writeCloudState(uid,verifiedCloudState(remote,count,true)),
@@ -908,7 +927,7 @@ export default function App() {
       await saveReplica(encrypted);
       const uid=cloudUid();
       const cloudState=uid ? readCloudState(uid) : null;
-      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && !incrementalLabOwns(uid)
+      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && !incrementalLabEnabled && !incrementalLabOwns(uid)
         ? {uid,envelope:await encryptVault(backupData(next,preferences,true),activeKey,activeSalt),
           expectedRevision:cloudState.revision,count:next.entries.length,sourceNonce:encrypted.nonce} : undefined;
       const removal=uid && incrementalLabOwns(uid)?{uid,entries:removed?.entries??[],categories:removed?.categories??[],
@@ -1262,6 +1281,7 @@ export default function App() {
       catch{setNotice('Einstellung konnte nicht gespeichert werden.');}
       return;
     }
+    if(incrementalLabEnabled){setNotice('Bitte zuerst die verschlüsselte Synchronisierung unter Cloud aktivieren.');return;}
     setCloudBusy(true);setCloudErrorSection('backup');setCloudError('');
     try {
       await writes.current;
@@ -1297,6 +1317,7 @@ export default function App() {
   }
 
   async function uploadCloud() {
+    if(incrementalLabEnabled){setNotice('Bitte die verschlüsselte Synchronisierung unter Cloud verwenden.');return;}
     if(cloudBusy)return; setCloudErrorSection('backup'); setCloudBusy(true); setCloudError('');
     try {
       await writes.current;
@@ -1648,6 +1669,7 @@ export default function App() {
               {!cloudConfigured ? <p className="settings-note">Kontofunktionen sind in dieser Version nicht verfügbar.</p> : !cloudAuthReady ? <p className="settings-note" role="status">Gespeicherte Anmeldung wird wiederhergestellt …</p> : cloudAccountUid ? <>
                 <div className="account-profile"><div className="account-profile-avatar"><UserRound size={25}/></div><div><strong>{cloudUser||'Angemeldet'}</strong><small>{ultra?'Parola Ultra aktiv':licenseChecking?'Lizenz wird geprüft …':licenseState?.uid===cloudAccountUid?'Parola Free':'Lizenzstatus derzeit nicht verfügbar'}</small>{licenseState?.grant.cached&&ultra&&<small>Zuletzt bestätigte Lizenz · offline</small>}</div></div>
                 <p className="settings-note">Du bleibst angemeldet, auch wenn dein Tresor gesperrt wird. Die Anmeldung und das Master-Passwort sind getrennt.</p>
+                <AccountMethods key={cloudAccountUid}/>
                 <button type="button" className="secondary-btn" disabled={cloudBusy} onClick={async()=>{setCloudErrorSection('account');setCloudBusy(true);setCloudError('');try{await cloudSignOut();await clearLicenseCache();setCloudLoginPassword('');setCloudDeletePassword('');setRestoreCandidate(null);setRestorePassword('');}catch{setCloudError('Abmelden fehlgeschlagen.');}finally{setCloudBusy(false);}}}><LogOut size={17}/> Abmelden</button>
               </> : <div className="cloud-login">
                 <button type="button" className="primary-btn account-google" disabled={cloudBusy} onClick={()=>void signIntoCloudGoogle()}>Mit Google anmelden</button>
@@ -1677,9 +1699,16 @@ export default function App() {
                     disabled={cloudBusy||(syncFormat?.state==='active'&&!incrementalLabOwns(cloudAccountUid))}
                     onChange={e=>{if(e.target.checked){void enableAutomaticCloud();return;}try{setCloudConsent(cloudAccountUid,false);setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
-                    Automatische Cloud-Sicherung einschließlich Bilder und Anhänge aktivieren</label>
+                    {incrementalLabEnabled?'Automatische verschlüsselte Synchronisierung':'Automatische Cloud-Sicherung aktivieren'}</label>
                   <label className="check-line"><input type="checkbox" checked={wifiOnly} onChange={e=>{try{setWifiOnly(e.target.checked);setWifiOnlyState(e.target.checked);}catch{setNotice('WLAN-Einstellung konnte nicht gespeichert werden.');}}}/> Automatische Sicherung nur über WLAN</label>
-                  {!readCloudState(cloudAccountUid).enabled&&<p>Nach der Anmeldung kannst du die vollständige verschlüsselte Sicherung hier aktivieren. Vorhandene abweichende Cloud-Stände müssen zuerst geprüft werden.</p>}
+                  <label className="check-line"><input type="checkbox" checked={imagePolicy.enabled} disabled={!ultra}
+                    onChange={e=>changeImagePolicy({...imagePolicy,enabled:e.target.checked})}/> Bilder synchronisieren · Ultra</label>
+                  <label>Bildqualität<select value={imagePolicy.quality} disabled={!ultra||!imagePolicy.enabled}
+                    onChange={e=>changeImagePolicy({...imagePolicy,quality:e.target.value as ImageQuality})}>
+                    <option value="compact">Kompakt</option><option value="high">Hohe Qualität</option><option value="original">Originalqualität</option>
+                  </select></label>
+                  <p className="settings-note">Originale bleiben lokal. Die Bildoption gilt für dieses Gerät und Konto. Vollständige verschlüsselte Dateiexporte enthalten weiterhin alle lokalen Bilder.</p>
+                  {!readCloudState(cloudAccountUid).enabled&&<p>Nach der Anmeldung kannst du die verschlüsselte Synchronisierung aktivieren. Vorhandene abweichende Cloud-Stände müssen zuerst geprüft werden.</p>}
                 </div>
               </div>}
               <div className="cloud-login">
@@ -1690,6 +1719,7 @@ export default function App() {
                   <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong> <SettingInfo name="encryption" english={infoEnglish}/> <SettingInfo name="limit" english={infoEnglish}/><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert.</p>
                     <p role="status">{syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'?<FrozenCloudNotice/>:
                       syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='active'?'Aktiv: inkrementelle Synchronisierung. Es gilt kein einzelnes 900.000-Zeichen-Dokumentlimit.':
+                      incrementalLabEnabled?'Neue Synchronisierung verfügbar. Vorhandene Sicherungen bleiben bis zur bestätigten Migration unverändert.':
                       syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='unknown'?'Cloud-Freigabe derzeit nicht bestätigt. Bitte Status erneut prüfen.':
                       cloudFormat?.uid!==cloudAccountUid?'Cloud-Format noch nicht bestätigt.':
                       cloudFormat.mode==='chunked'?'Segmentiertes Format: bis zu 76.800.000 Base64-Zeichen pro vollständiger Sicherung.':
@@ -1703,8 +1733,8 @@ export default function App() {
                   {cloudEstimate&&syncFormat?.state!=='active'&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
                     {!cloudEstimate.fits?' Die Cloud-Grenze ist überschritten.':` Geschätzte Infrastrukturkosten in Frankfurt etwa ${cloudEstimate.monthlyUsd.toLocaleString('de-DE',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4})} pro Monat bei 30 Änderungen und 50 gespeicherten Generationen.`}
                     {' '}Modell ohne Freikontingente, Steuern oder Rabatte. Tatsächliche Kosten können abweichen.</p>}
-                  {syncFormat?.state!=='active'&&<div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady||syncFormat?.state==='unknown'||syncFormat?.state==='frozen'} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><SettingInfo name="full" english={infoEnglish}/><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>}
-                  {cloudAccountUid&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>
+                  {syncFormat?.state!=='active'&&<div className="cloud-buttons">{!incrementalLabEnabled&&<><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady||syncFormat?.state==='unknown'||syncFormat?.state==='frozen'} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><SettingInfo name="full" english={infoEnglish}/></>}<button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>}
+                  {cloudAccountUid&&!incrementalLabEnabled&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>
                     {cloudHistory.length>0&&<label>Historischer Sicherungsstand<select value="" onChange={e=>selectCloudHistory(e.target.value)}>
                       <option value="">Stand auswählen</option>{cloudHistory.filter(x=>x.uid===cloudAccountUid).map(x=><option key={x.id} value={x.id}>{x.createdAt?new Date(x.createdAt).toLocaleString():'Datum unbekannt'} · {x.id.slice(0,8)}</option>)}
                     </select></label>}
@@ -1954,15 +1984,19 @@ export default function App() {
             </section>}
           </div>}
       {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='settings'&&settingsPage==='cloud'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
+        imagePolicy={imagePolicy} syncPreferencesVersion={preferences}
         cloudFrozen={syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'}
         rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
         autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
         onConnected={()=>{setFormatCheckVersion(v=>v+1);setBackupStatusVersion(v=>v+1);}}
         onExportBackup={()=>exportVault('encrypted')}
         onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);openSettings('cloud','incremental');}}
-        getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return dataRef.current;}}
+        getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return {...dataRef.current,backupSettings:portableSettings(preferencesRef.current)};}}
         getBackupLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return {...dataRef.current,backupSettings:portableSettings(preferences)};}}
-        replaceLocal={async(expected,next,uid)=>{await mutateVault(current=>{if(!sameValue(current,expected))throw new Error('Tresor geändert.');return next;},undefined,uid);}}/>}
+        replaceLocal={async(expected,next,uid)=>{
+          await mutateVault(current=>{if(!sameValue({...current,backupSettings:portableSettings(preferencesRef.current)},expected))throw new Error('Tresor geändert.');return next;},undefined,uid);
+          if(next.backupSettings)setPreferences(p=>applyBackupSettings(p,next.backupSettings));
+        }}/>}
         </main>
       </div>
 

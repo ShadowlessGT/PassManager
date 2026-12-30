@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, connectAuthEmulator } from 'firebase/auth';
+import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, linkWithCredential,linkWithPopup,unlink,reload, deleteUser, connectAuthEmulator } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { getFirestore, initializeFirestore, connectFirestoreEmulator, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
@@ -30,7 +30,7 @@ export const incrementalEmulatorLab=labTransport;
 // Candidate builds remain opt-in. The server grant and explicit migration
 // consent are still required for each account before this path can write.
 export const incrementalReleaseCandidate=Boolean(!import.meta.env.DEV &&
-  import.meta.env.VITE_P017_RELEASE_CANDIDATE==='true' && firebaseConfig.projectId==='password-manager-parola');
+  import.meta.env.VITE_PAROLA_ACCOUNT_SYNC==='true' && firebaseConfig.projectId==='password-manager-parola');
 export const incrementalLabEnabled=incrementalEmulatorLab || incrementalReleaseCandidate;
 export async function cloudIncrementalStatus(uid:string):Promise<IncrementalStatus> {
   if(!incrementalLabEnabled || !db || cloudUid()!==uid)throw new Error('SYNC_ACCESS_REQUIRED');
@@ -51,7 +51,7 @@ export async function incrementalLabConnection(uid:string) {
   if(!incrementalLabEnabled || !app || !db || cloudUid()!==uid)throw new Error('SYNC_LAB_DISABLED');
   const [access,head]=await Promise.all([getDocFromServer(doc(db,'incrementalAccess',uid)),
     getDocFromServer(doc(db,'vaults',uid,'incrementalHeads','current'))]);
-  if(cloudUid()!==uid || access.data()?.state!=='enabled')throw new Error('SYNC_ACCESS_REQUIRED');
+  if(cloudUid()!==uid || access.data()?.state==='frozen')throw new Error('SYNC_ACCESS_REQUIRED');
   return {db,functions:getFunctions(app,'europe-west3'),head:head.exists()?head.data():null};
 }
 
@@ -127,6 +127,43 @@ async function reauthenticateGoogleAccount(user: NonNullable<typeof auth>['curre
   } else {
     await reauthenticateWithPopup(user, new GoogleAuthProvider());
   }
+}
+
+export type AccountMethod='password'|'google.com';
+export function cloudAccountMethods():AccountMethod[] {
+  return (auth?.currentUser?.providerData??[]).map(p=>p.providerId)
+    .filter((p):p is AccountMethod=>p==='password'||p==='google.com');
+}
+async function reauthenticateMethod(method:AccountMethod,password:string) {
+  const user=auth?.currentUser;if(!user)throw Error('ACCOUNT_REQUIRED');
+  if(method==='password'){
+    if(!user.email || !password)throw Error('PASSWORD_REQUIRED');
+    await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,password));
+  }else await reauthenticateGoogleAccount(user);
+  if(auth?.currentUser?.uid!==user.uid)throw Error('ACCOUNT_CHANGED');
+  return user;
+}
+export async function cloudLinkMethod(method:AccountMethod,reauth:AccountMethod,password:string,newPassword:string) {
+  const user=await reauthenticateMethod(reauth,password),uid=user.uid;
+  if(cloudAccountMethods().includes(method))throw Error('METHOD_EXISTS');
+  if(method==='password'){
+    if(!user.email || newPassword.length<6)throw Error('PASSWORD_REQUIRED');
+    await linkWithCredential(user,EmailAuthProvider.credential(user.email,newPassword));
+  }else if(Capacitor.isNativePlatform()){
+    const result=await FirebaseAuthentication.signInWithGoogle({skipNativeAuth:true});
+    const token=result.credential?.idToken;if(!token)throw Error('GOOGLE_CREDENTIAL_REQUIRED');
+    await linkWithCredential(user,GoogleAuthProvider.credential(token));
+  }else await linkWithPopup(user,new GoogleAuthProvider());
+  if(auth?.currentUser?.uid!==uid)throw Error('ACCOUNT_CHANGED');
+  await reload(user);
+}
+export async function cloudUnlinkMethod(method:AccountMethod,remaining:AccountMethod,password:string) {
+  if(method===remaining || !cloudAccountMethods().includes(remaining))throw Error('LAST_METHOD');
+  const user=await reauthenticateMethod(remaining,password),uid=user.uid;
+  if(!cloudAccountMethods().includes(method) || !cloudAccountMethods().includes(remaining))throw Error('LAST_METHOD');
+  await unlink(user,method);
+  if(auth?.currentUser?.uid!==uid)throw Error('ACCOUNT_CHANGED');
+  await reload(user);
 }
 
 export async function cloudSignOut(): Promise<void> {

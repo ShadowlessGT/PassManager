@@ -70,7 +70,7 @@ function Fixture(){
         await waitFor(async()=>{const h=await transport.head();if(!h || h.sequence<3)return false;
           return sameValue((await restoreIncremental({uid,vaultId:marker.vaultId,master},h.root,r=>transport.fetch(r))).vault,current.current);});
         step='ROTATION_UI';
-        await waitFor(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Zwischenstände sicher prüfen'));
+        await waitFor(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Lokale Wiederaufnahme anzeigen'));
         const fields=[...document.querySelectorAll<HTMLInputElement>('details input[type=password]')];
         if(fields.length!==3)throw Error('ROTATION_FIELDS');
         fill(fields[0],password);fill(fields[1],'synthetic rotated master only');fill(fields[2],'synthetic rotated master only');
@@ -165,7 +165,7 @@ function Fixture(){
     // Start the browser scenario once after the fixture is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[uid,key]);
-  return vault && key?<>{frozen&&<p data-frozen-test role="status"><FrozenCloudNotice/></p>}<IncrementalLabPanel visible uid={uid} vault={vault} autoAllowed={auto} wrappingKey={key} salt={salt}
+  return vault && key?<>{frozen&&<p data-frozen-test role="status"><FrozenCloudNotice/></p>}<IncrementalLabPanel visible uid={uid} vault={vault} autoAllowed={auto} wrappingKey={key} salt={salt} imagePolicy={{enabled:true,quality:'original'}}
     onNotice={()=>{}} onConflict={()=>{}} getLocal={async()=>current.current!} getBackupLocal={async()=>backupData(current.current!,DEFAULT_PREFERENCES,true)} replaceLocal={replace} rotateLocalPassword={rotateLocal}/>
     <button onClick={()=>{const next=structuredClone(current.current!);next.entries[0].password=next.entries[0].password==='initial'?'changed':'offline changed';void replace(current.current!,next,uid!);}}>Synthetisch ändern</button></>:null;
 }

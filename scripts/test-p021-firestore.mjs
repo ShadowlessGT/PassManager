@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
+import {doc,setDoc,getDocFromServer,serverTimestamp} from 'firebase/firestore';
+import {createServer} from 'vite';
+if(!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??''))throw Error('Local emulator required');
+const env=await initializeTestEnvironment({projectId:'demo-parola-p021',firestore:{rules:readFileSync('firestore.rules','utf8')}});
+const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:'custom',logLevel:'silent'});
+try{
+  const {incrementalTransport,stageSyncKey}=await vite.ssrLoadModule('/src/incrementalTransport.ts');
+  const {createSyncKey,wrapSyncKey,wrapRotatedSyncKey}=await vite.ssrLoadModule('/src/incrementalKeyring.ts');
+  const {planIncremental,restoreIncremental}=await vite.ssrLoadModule('/src/incrementalVault.ts');
+  const {sameValue}=await vite.ssrLoadModule('/src/incrementalMerge.ts');
+  const {deriveVaultKey,newSalt,encryptVault}=await vite.ssrLoadModule('/src/crypto.ts');
+  const {blankEntry,newVault}=await vite.ssrLoadModule('/src/types.ts');
+  const uid='synthetic-owner',db=env.authenticatedContext(uid).firestore(),other=env.authenticatedContext('other').firestore();
+  const salt=newSalt(),wrapping=await deriveVaultKey('synthetic password',salt),vaultId=crypto.randomUUID();
+  const vault={...newVault(),entries:[{...blankEntry(),title:'Synthetic',password:'test',images:['data:image/png;base64,AAAA']}]};
+  const envelope=await encryptVault(vault,wrapping,salt);
+  await assertSucceeds(setDoc(doc(db,'vaults',uid),{envelope,updatedAt:serverTimestamp()}));
+  const master=await createSyncKey(),identity={uid,vaultId,master};
+  await stageSyncKey(db,await wrapSyncKey(master,wrapping,uid,vaultId,'key1',salt),()=>uid);
+  const transport=incrementalTransport(db,{},uid,vaultId,'local-id','key1',()=>uid);
+  const plan=await planIncremental(identity,vault);
+  for(const o of plan.objects)await transport.stage(o);
+  await assert.rejects(transport.activate(plan.snapshot.root,null,'wrong'));
+  const baseline=envelope.nonce+':'+envelope.updatedAt;
+  assert.equal(await transport.activate(plan.snapshot.root,null,baseline),1);
+  const archive=await getDocFromServer(doc(db,'vaults',uid,'incrementalLegacyArchives','root'));
+  assert.deepEqual(archive.data().envelope,envelope);
+  await assertFails(getDocFromServer(doc(other,'vaults',uid,'incrementalHeads','current')));
+  await assertFails(setDoc(doc(other,'vaults',uid,'incrementalObjects','bad'),plan.objects[0]));
+  await assertFails(setDoc(doc(db,'vaults',uid),{envelope,updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(db,'vaults',uid,'incrementalHeads','current'),{root:plan.snapshot.root}));
+  const changed=structuredClone(vault);changed.entries[0].password='changed';
+  const next=await planIncremental(identity,changed,plan.snapshot);
+  for(const o of next.objects)await transport.stage(o);
+  assert.equal(await transport.activate(next.snapshot.root,plan.snapshot.root.revision,null),2);
+  assert.ok(sameValue((await restoreIncremental(identity,next.snapshot.root,r=>transport.fetch(r))).vault,changed));
+  const newMaster=await createSyncKey();
+  await stageSyncKey(db,await wrapRotatedSyncKey(newMaster,wrapping,master,uid,vaultId,'key2','key1',salt),()=>uid);
+  const rotated=await planIncremental({...identity,master:newMaster},changed,next.snapshot,{},true);
+  for(const o of rotated.objects)await transport.stage(o);
+  assert.equal(await transport.rotate(rotated.snapshot.root,next.snapshot.root.revision,'key2'),3);
+  await assert.rejects(transport.activate(next.snapshot.root,plan.snapshot.root.revision,null));
+  await env.withSecurityRulesDisabled(async context=>{await setDoc(doc(context.firestore(),'incrementalAccess',uid),{state:'frozen'});});
+  const newTransport=incrementalTransport(db,{},uid,vaultId,'local-id','key2',()=>uid);
+  await assert.rejects(newTransport.activate({...rotated.snapshot.root,revision:crypto.randomUUID(),parents:[rotated.snapshot.root.revision]},rotated.snapshot.root.revision,null));
+  await assertFails(setDoc(doc(db,'vaults',uid,'incrementalObjects','blocked'),{...plan.objects[0]}));
+  for(const mode of ['empty','chunk']){
+    const id='synthetic-'+mode,d=env.authenticatedContext(id).firestore(),v=crypto.randomUUID();
+    const token='a'.repeat(64)+':123';
+    if(mode==='chunk')await env.withSecurityRulesDisabled(async context=>{
+      await setDoc(doc(context.firestore(),'vaults',id,'chunkHeads','current'),{generationId:'a'.repeat(64),token});
+    });
+    await stageSyncKey(d,await wrapSyncKey(master,wrapping,id,v,'key1',salt),()=>id);
+    const t=incrementalTransport(d,{},id,v,'local-id','key1',()=>id);
+    await assert.rejects(planIncremental({uid:id,vaultId:v,master},newVault()),/SYNC_EMPTY_OR_INVALID/);
+    const p=await planIncremental({uid:id,vaultId:v,master},vault);
+    for(const object of p.objects)await t.stage(object);
+    assert.equal(await t.activate(p.snapshot.root,null,mode==='chunk'?token:null),1);
+    if(mode==='chunk')assert.equal((await getDocFromServer(doc(d,'vaults',id,'incrementalLegacyArchives','root'))).data().chunkHead,'a'.repeat(64));
+  }
+  console.log('P021_DIRECT_FIRESTORE_OK');
+}finally{await vite.close();await env.cleanup();}

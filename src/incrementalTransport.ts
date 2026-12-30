@@ -1,10 +1,10 @@
-import { doc, getDocFromServer, setDoc, type Firestore } from 'firebase/firestore';
-import { httpsCallable, type Functions } from 'firebase/functions';
+import { doc, getDocFromServer, setDoc, runTransaction,serverTimestamp,type Firestore } from 'firebase/firestore';
+import type {Functions} from 'firebase/functions';
 import type { SealedObject } from './incrementalCrypto';
 import type { ObjectRef } from './incrementalVault';
 import { sameValue } from './incrementalMerge';
 import type {SyncKeyEnvelope} from './incrementalKeyring';
-import {incrementalDeviceSigner,type DeviceSigner} from './incrementalDevice';
+import type {DeviceSigner} from './incrementalDevice';
 
 export type IncrementalHead={vaultId:string;keyId:string;root:ObjectRef;sequence:number;deviceId:string};
 export type SyncProgress={phase:'upload'|'verify'|'activate'|'confirmed';done:number;total:number;
@@ -16,19 +16,40 @@ export interface IncrementalTransport {
   fetchRevision(revision:string):Promise<SealedObject>;
   stage(object:SealedObject):Promise<void>;
   activate(root:ObjectRef,expected:string|null,baseline:string|null):Promise<number>;
+  rotate?(root:ObjectRef,expected:string,nextKeyId:string):Promise<number>;
 }
 
 /** No transport is constructed automatically. The owner must remain unchanged throughout. */
-export function incrementalTransport(db:Firestore,functions:Functions,uid:string,vaultId:string,deviceId:string,keyId:string,
-  currentUid:()=>string|null,signDevice:DeviceSigner=incrementalDeviceSigner(uid,deviceId)):IncrementalTransport {
+export function incrementalTransport(db:Firestore,_functions:Functions,uid:string,vaultId:string,deviceId:string,keyId:string,
+  currentUid:()=>string|null,_legacySigner?:DeviceSigner):IncrementalTransport {
   const guard=()=>{if(currentUid()!==uid)throw new Error('ACCOUNT_CHANGED');};
   const ref=(collection:string,id:string)=>doc(db,'vaults',uid,collection,id);
-  let epoch:number|undefined;
-  const captureEpoch=async()=>{
-    if(epoch===undefined){const grant=await getDocFromServer(doc(db,'incrementalAccess',uid));guard();
-      if(!grant.exists() || grant.data().state!=='enabled')throw new Error('SYNC_ACCESS_REQUIRED');
-      epoch=grant.data().gcEpoch??0;if(typeof epoch!=='number' || !Number.isSafeInteger(epoch) || epoch<0){epoch=undefined;throw new Error('SYNC_EPOCH_INVALID');}}
-    return epoch!;
+  const commit=async(root:ObjectRef,expected:string|null,baseline:string|null,nextKeyId:string):Promise<number>=>{
+    guard();
+    const sequence=await runTransaction(db,async tx=>{
+      guard();
+      const target=ref('incrementalHeads','current'),snap=await tx.get(target),old=snap.exists()?snap.data():null;
+      if(old?.root?.revision===root.revision && old.keyId===nextKeyId)return old.sequence as number;
+      if((old?.root?.revision??null)!==expected || (old && (old.vaultId!==vaultId || old.keyId!==keyId)))throw Error('SYNC_REMOTE_CHANGED');
+      const next={vaultId,keyId:nextKeyId,root,sequence:(old?.sequence??0)+1,deviceId,protocol:2,
+        baseline:old?(old.baseline??null):baseline};
+      if(!old) {
+        const chunk=await tx.get(ref('chunkHeads','current'));
+        if(chunk.exists())tx.set(ref('incrementalLegacyArchives','root'),{chunkHead:chunk.data().generationId});
+        else {
+          const legacy=await tx.get(doc(db,'vaults',uid));
+          if(legacy.exists())tx.set(ref('incrementalLegacyArchives','root'),{envelope:legacy.data().envelope});
+        }
+      }
+      tx.set(ref('incrementalCommits',root.revision),{...next,createdAt:serverTimestamp()});
+      tx.set(target,{...next,updatedAt:serverTimestamp()});
+      return next.sequence as number;
+    });
+    guard();
+    const confirmed=await getDocFromServer(ref('incrementalHeads','current'));guard();
+    if(!confirmed.exists() || confirmed.data().root?.revision!==root.revision || confirmed.data().sequence!==sequence)
+      throw Error('SYNC_CONFIRMATION_FAILED');
+    return sequence;
   };
   return {
     async head(){guard();const s=await getDocFromServer(ref('incrementalHeads','current'));guard();
@@ -45,21 +66,14 @@ export function incrementalTransport(db:Firestore,functions:Functions,uid:string
       const s=await getDocFromServer(ref('incrementalObjects',revision));guard();
       if(!s.exists() || s.data().context?.uid!==uid || s.data().context?.vaultId!==vaultId || s.data().context?.revision!==revision)throw new Error('SYNC_OBJECT_MISSING');
       return s.data() as SealedObject;},
-    async stage(o){guard();await captureEpoch();if(o.context.uid!==uid || o.context.vaultId!==vaultId)throw new Error('SYNC_CONTEXT_MISMATCH');
+    async stage(o){guard();if(o.context.uid!==uid || o.context.vaultId!==vaultId)throw new Error('SYNC_CONTEXT_MISMATCH');
       const target=ref('incrementalObjects',o.context.revision),existing=await getDocFromServer(target);guard();
       if(existing.exists()){if(!sameValue(existing.data(),o))throw new Error('SYNC_OBJECT_COLLISION');}
       else {await setDoc(target,o);guard();}
       const checked=await getDocFromServer(target);guard();
       if(!checked.exists() || !sameValue(checked.data(),o))throw new Error('SYNC_CONFIRMATION_FAILED');},
-    async activate(root,expected,baseline){guard();const gcEpoch=await captureEpoch();
-      const call=httpsCallable<unknown,{sequence:number}>(functions,'activateIncrementalSync');
-      const request={vaultId,deviceId,keyId,root,expected,baseline,gcEpoch};
-      const deviceSignature=await signDevice('activate',request);guard();
-      let result;try{result=await call({uid,...request,deviceSignature});}finally{epoch=undefined;}guard();
-      if(!Number.isSafeInteger(result.data.sequence) || result.data.sequence<1)throw new Error('SYNC_CONFIRMATION_FAILED');
-      const h=await this.head();
-      if(!h || h.root.revision!==root.revision || h.sequence!==result.data.sequence)throw new Error('SYNC_CONFIRMATION_FAILED');
-      return h.sequence;}
+    activate:(root,expected,baseline)=>commit(root,expected,baseline,keyId),
+    rotate:(root,expected,nextKeyId)=>commit(root,expected,null,nextKeyId)
   };
 }
 

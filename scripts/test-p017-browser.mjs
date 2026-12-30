@@ -29,7 +29,7 @@ try {
     if(req.url==='/p017-bundle.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle);return;}
     if(req.url?.startsWith('/p017-progress?')) {const params=new URL(req.url,'http://127.0.0.1').searchParams,stage=params.get('stage');
       if(['fixture','signin','local','panel','connect','change','restore','done','failed','rotate','rotation-check'].includes(stage))console.log('P017_STAGE_'+stage);
-      if(stage==='lab-error'){const code=params.get('code');if(['other','HYDRATE_ERROR','SYNC_STATE_KEY_REQUIRED','SYNC_CONTEXT_MISMATCH','SYNC_KEY_CONTEXT','SYNC_KEY_CHAIN','SYNC_KEY_MISSING','permission-denied','unavailable','failed-precondition','unauthenticated','internal','deadline-exceeded','SYNC_LOCAL_CONFLICT','SYNC_HEAD_INVALID','SYNC_CONFIRMATION_FAILED','SYNC_PENDING_REQUIRED','SYNC_CONFLICT_REQUIRED'].includes(code))console.log('P017_LAB_'+code);}
+      if(stage==='lab-error'){const code=params.get('code');if(/^SYNC_[A-Z_]{1,60}$/.test(code??'')||['other','HYDRATE_ERROR','permission-denied','unavailable','failed-precondition','unauthenticated','internal','deadline-exceeded'].includes(code))console.log('P017_LAB_'+code);}
       res.end('ok');return;}
     if(req.url==='/p017-result' && req.method==='POST'){let body='';req.on('data',c=>body+=c);req.on('end',()=>{
       try{const result=JSON.parse(body);if(!result.ok && ['INITIALIZE','ROTATION_FIELDS','ROTATION_HEAD','ROTATION_CONTENT','ROTATION_HISTORY','ROTATION_CONNECT','ROTATION_UNWRAP','ROTATION_RESTORE','ROTATION_PARENT','OFFLINE_RESTORE','ROTATION_UI','SINGLE_SYNC','AUTO_REMAINDER','TIMEOUT','OFFLINE_NOT_DURABLE','SCENARIO_ERROR'].includes(result.reason))console.log('P017_FAILURE_'+result.reason);
