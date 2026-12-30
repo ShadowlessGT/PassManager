@@ -8,7 +8,10 @@ import {productionReadAccess,PRODUCTION_ID} from './lib/p016-production-read-acc
 
 // Read deployed source archives in memory. Never print URLs, credentials or source.
 const {headers}=await productionReadAccess();
-const names=['adminCreateGiftCodes','redeemGiftCode','verifyPlayPurchase','deleteOwnAccount','billingReadiness','refreshPlayEntitlement'];
+const allowed=['adminCreateGiftCodes','redeemGiftCode','verifyPlayPurchase','deleteOwnAccount','billingReadiness','refreshPlayEntitlement',
+  'getCloudFormatAccess','setCloudFormatAccess','cleanupOwnChunkStaging','pruneOwnChunkGeneration'];
+const names=process.argv.length>2?process.argv.slice(2):allowed;
+if(names.some(n=>!allowed.includes(n)))throw Error('Unexpected function');
 const cache=new Map(),result={};
 function exportsOf(source) {
   const ast=ts.createSourceFile('index.js',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS),out={};

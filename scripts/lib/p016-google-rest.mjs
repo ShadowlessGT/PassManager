@@ -5,7 +5,8 @@ export async function googleRest(url,{method='GET',headers={},body}={}) {
   const u=new URL(url);
   if(u.protocol!=='https:' || !['firebase.googleapis.com','cloudbilling.googleapis.com',
     'identitytoolkit.googleapis.com','firebaserules.googleapis.com','firestore.googleapis.com','www.googleapis.com',
-    'serviceusage.googleapis.com','cloudfunctions.googleapis.com','cloudresourcemanager.googleapis.com','iam.googleapis.com'].includes(u.hostname))
+    'serviceusage.googleapis.com','cloudfunctions.googleapis.com','cloudresourcemanager.googleapis.com','iam.googleapis.com',
+    'monitoring.googleapis.com'].includes(u.hostname))
     throw Error('Unsupported Google API endpoint');
   const config=['url = '+JSON.stringify(url),'request = '+JSON.stringify(method),'max-time = 45',
     'silent','show-error','write-out = "\\n%{http_code}"'];

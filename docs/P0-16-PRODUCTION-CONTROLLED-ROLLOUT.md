@@ -2,9 +2,9 @@
 
 ## Entscheidung
 
-**Freigabe für Produktionsänderungen ausstehend. Version 40 bleibt bis zum erfolgreichen echten Test NO-GO für die interne Veröffentlichung.** Die vorhandene Infrastruktur erlaubt die Vorbereitung eines kontobezogenen Tests. Es wurden keine produktiven Ressourcen verändert und keine Konten oder Tresore angelegt. Das kostenlose Staging blieb unverändert.
+Dieser Plan dokumentiert den Stand vor der Freigabe. Die Ausführung und die aktuelle Empfehlung stehen im [Qualifizierungsbericht](P0-16-PRODUCTION-QUALIFICATION.md). Die produktive Bereitstellung wurde inzwischen im freigegebenen Umfang durchgeführt. Eine Play-Veröffentlichung bleibt separat freigabepflichtig.
 
-## Lesender Produktionsbefund
+## Ursprünglicher lesender Produktionsbefund
 
 - Projekt `password-manager-parola`, Nummer `693424731365`. Abrechnung ist aktiv und ein Abrechnungskonto verknüpft. Firestore Native liegt in `europe-west3`.
 - Cloud Functions, Cloud Build, Artifact Registry und Cloud Run sind bereits aktiviert. Sechs Functions der zweiten Generation sind ACTIVE mit Node.js 22. Die für P0.16 benötigten vier neuen Callables fehlen noch.
@@ -29,7 +29,7 @@ Das vorhandene signierte V40-AAB bestand SHA-256-, JAR-, ZIP-, Upload-Zertifikat
 
 `node scripts/snapshot-p016-production-rollback.mjs` hat Rules, relevante Indexkonfiguration, vorherige `deleteOwnAccount`-Konfiguration und deren Quellarchiv lesend gesichert. Die lokale Sicherung liegt DPAPI-verschlüsselt im Unterordner `rollback`. Der DPAPI-Roundtrip wurde geprüft. SHA-256 des gesicherten Function-Quellarchivs `ae34467adb8a6d4d206a55616ec724cb8f373223ac98993a81f2b2dacd4f8f99`. Eine tatsächliche Produktionsrücknahme wurde nicht durchgeführt.
 
-## Zur ausdrücklichen Freigabe
+## Ursprünglicher Freigabe- und Ablaufplan
 
 1. Aktuelle Regeln, Functions, Indexe und Aggregatanzahlen mit dem gesicherten Stand vergleichen. Bei Drift, bereits vorhandenen Chunk-Köpfen oder unerwarteten Freigaben stoppen.
 2. Gezielt in `europe-west3` die vier neuen Functions `getCloudFormatAccess`, `setCloudFormatAccess`, `cleanupOwnChunkStaging`, `pruneOwnChunkGeneration` bereitstellen und die bestehende `deleteOwnAccount` aktualisieren. Keine pauschale Functions-Bereitstellung. Die Aktualisierung der Kontolöschung muss vor der ersten Migration erfolgen. Bestehende Secret- und Runtime-Konfigurationen beim Deployment erhalten.
@@ -41,7 +41,7 @@ Das vorhandene signierte V40-AAB bestand SHA-256-, JAR-, ZIP-, Upload-Zertifikat
 
 Die Bereitstellung verursacht mögliche zusätzliche laufende Kosten im bestehenden abgerechneten Projekt. Neue Functions sind auf jeweils zwei Instanzen begrenzt. Die Begrenzung ist kein Kostenlimit. Es wird kein weiteres kostenpflichtiges Projekt eingerichtet.
 
-Die geplanten gezielten Deployment-Befehle wurden noch nicht ausgeführt. Sie gelten ausschließlich nach der Freigabe und erneuter Bestandsprüfung.
+Die folgenden Befehle dokumentieren die ursprünglich geplanten Schritte. Für eine erneute Ausführung ist eine neue Freigabe erforderlich.
 
 ```text
 firebase deploy --project password-manager-parola --only functions:deleteOwnAccount
@@ -59,4 +59,4 @@ Produktionsregeln erst auf das gesicherte Original zurücksetzen, wenn erneut na
 
 ## Git und Veröffentlichung
 
-Ausgangspunkt `2c5850e`. Die GitHub-Prüfung zeigte keine Repository-Webhooks oder Deployments. Historische Workflow-Dateien fehlen auf `main`. Externe organisationsweite Integrationen sind damit nicht vollständig ausgeschlossen. Es wurden keine produktiven Deployments, Play-Veröffentlichungen oder Geräteinstallationen durchgeführt.
+Ausgangspunkt der damaligen Prüfung `2c5850e`. Die GitHub-Prüfung zeigte keine Repository-Webhooks oder Deployments. Historische Workflow-Dateien fehlen auf `main`. Externe organisationsweite Integrationen sind damit nicht vollständig ausgeschlossen.

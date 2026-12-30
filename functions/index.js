@@ -11,9 +11,9 @@ initializeApp();
 const store = getFirestore();
 const {pruneChunkGeneration}=require('./chunkRetention');
 const {cleanupOwnChunkStaging}=require('./chunkStagingCleanup');
-const {requireMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess}=require('./cloudFormatAccess');
+const {requireCurrentMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess}=require('./cloudFormatAccess');
 exports.getCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async request=>{
-  try {requireMigrationAdmin(request);}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
+  try {await requireCurrentMigrationAdmin(request,getAuth());}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
   try {validateUid(request.data?.uid);}catch{throw new HttpsError('invalid-argument','Invalid account.');}
   const grant=await store.doc('cloudFormatAccess/'+request.data.uid).get();
   return grant.exists?{state:grant.data().state,revision:grant.data().revision}:{state:'legacy',revision:0};
@@ -21,7 +21,7 @@ exports.getCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async
 // Dedicated administrator claim, never granted by this application.
 exports.setCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async request=>{
   let actor;
-  try {actor=requireMigrationAdmin(request);}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
+  try {actor=await requireCurrentMigrationAdmin(request,getAuth());}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
   try {validateChange(request.data);}catch{throw new HttpsError('invalid-argument','Invalid account or revision.');}
   try {
     const user=await getAuth().getUser(request.data.uid);

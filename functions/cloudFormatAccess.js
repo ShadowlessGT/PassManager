@@ -5,6 +5,17 @@ function requireMigrationAdmin(request) {
     throw Error('ADMIN_REQUIRED');
   return request.auth.uid;
 }
+// A previously issued ID token can retain a removed claim until it expires.
+// Check the current Auth record as well before performing administrative work.
+async function requireCurrentMigrationAdmin(request,auth) {
+  const uid=requireMigrationAdmin(request);
+  const user=await auth.getUser(uid);
+  if(user.disabled || user.customClaims?.parolaCloudMigrationAdmin!==true)throw Error('ADMIN_REQUIRED');
+  const validAfter=Date.parse(user.tokensValidAfterTime||'');
+  const authTime=Number(request.auth.token?.auth_time)*1000;
+  if(Number.isFinite(validAfter) && (!Number.isFinite(authTime) || authTime<validAfter))throw Error('ADMIN_REQUIRED');
+  return uid;
+}
 function validateUid(uid) {
   if(typeof uid!=='string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid))throw Error('INVALID_CHANGE');
 }
@@ -30,4 +41,4 @@ async function changeCloudFormatAccess(db,actor,data,serverTimestamp) {
     return {state:data.state,revision:revision+1};
   });
 }
-module.exports={requireMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess};
+module.exports={requireMigrationAdmin,requireCurrentMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess};
