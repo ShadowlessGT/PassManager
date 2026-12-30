@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-30T10:42:00.435Z",
+  "runtime": "v24.24.0",
+  "platform": "win32",
+  "peakProcessRssKiB": 1559116,
+  "scope": "Local synthetic encryption and JSON payload sizes; no network or Firestore billing measured.",
+  "rows": [
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "initial",
+      "v40Bytes": 75869418,
+      "v41Bytes": 76711679,
+      "v40Ms": 1790.2,
+      "v41Ms": 1909,
+      "v41CpuMs": 1922,
+      "objects": 1477
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "restore",
+      "v41Ms": 291.4,
+      "v41CpuMs": 313,
+      "objects": 1477
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "password",
+      "v40Bytes": 75869418,
+      "v41Bytes": 14493,
+      "savingPct": 99.98,
+      "v40Ms": 1733.4,
+      "v41Ms": 160.4,
+      "v41CpuMs": 157,
+      "objects": 3
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "note",
+      "v40Bytes": 75869426,
+      "v41Bytes": 14501,
+      "savingPct": 99.98,
+      "v40Ms": 1831.5,
+      "v41Ms": 154.6,
+      "v41CpuMs": 171,
+      "objects": 3
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "add",
+      "v40Bytes": 75869766,
+      "v41Bytes": 72732,
+      "savingPct": 99.9,
+      "v40Ms": 1772.7,
+      "v41Ms": 163.4,
+      "v41CpuMs": 171,
+      "objects": 5
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "delete",
+      "v40Bytes": 75869046,
+      "v41Bytes": 73042,
+      "savingPct": 99.9,
+      "v40Ms": 1775.7,
+      "v41Ms": 143.8,
+      "v41CpuMs": 141,
+      "objects": 5
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "image",
+      "v40Bytes": 76044210,
+      "v41Bytes": 190247,
+      "savingPct": 99.75,
+      "v40Ms": 1741.2,
+      "v41Ms": 170,
+      "v41CpuMs": 125,
+      "objects": 5
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "attachment",
+      "v40Bytes": 78665670,
+      "v41Bytes": 2818792,
+      "savingPct": 96.42,
+      "v40Ms": 1846.6,
+      "v41Ms": 249.6,
+      "v41CpuMs": 234,
+      "objects": 20
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "ten",
+      "v40Bytes": 75869522,
+      "v41Bytes": 172483,
+      "savingPct": 99.77,
+      "v40Ms": 1765.8,
+      "v41Ms": 153.9,
+      "v41CpuMs": 156,
+      "objects": 21
+    },
+    {
+      "count": 1000,
+      "mib": 54,
+      "scenario": "offline100",
+      "v40Bytes": 75870738,
+      "v41Bytes": 403565,
+      "savingPct": 99.47,
+      "v40Ms": 1813.8,
+      "v41Ms": 152.7,
+      "v41CpuMs": 140,
+      "objects": 132
+    }
+  ]
+}

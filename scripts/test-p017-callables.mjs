@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {initializeApp,deleteApp} from 'firebase/app';
+import {getAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
+import {getFirestore,connectFirestoreEmulator,doc,setDoc,getDocFromServer,serverTimestamp} from 'firebase/firestore';
+import {getFunctions,connectFunctionsEmulator,httpsCallable} from 'firebase/functions';
+import {createServer} from 'vite';
+const project='demo-parola-p017-callable';
+if(process.env.GCLOUD_PROJECT!==project || process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8289' ||
+  process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9299')throw Error('Isolated demo emulators required');
+const require=createRequire(new URL('../functions/package.json',import.meta.url));
+const admin=require('firebase-admin/app').initializeApp({projectId:project});
+const authAdmin=require('firebase-admin/auth').getAuth(admin),apps=[];
+const password='synthetic callable master only';
+const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:'custom',logLevel:'silent'});
+try {
+  const users={};
+  for(const name of ['operator','owner','other'])users[name]=await authAdmin.createUser({email:name+'@example.test',password});
+  await authAdmin.setCustomUserClaims(users.operator.uid,{parolaCloudMigrationAdmin:true});
+  async function login(name){
+    const app=initializeApp({apiKey:'synthetic',projectId:project,appId:'synthetic'},name);apps.push(app);
+    const auth=getAuth(app);connectAuthEmulator(auth,'http://127.0.0.1:9299',{disableWarnings:true});
+    const db=getFirestore(app);connectFirestoreEmulator(db,'127.0.0.1',8289);
+    const functions=getFunctions(app,'europe-west3');connectFunctionsEmulator(functions,'127.0.0.1',5101);
+    const user=(await signInWithEmailAndPassword(auth,name+'@example.test',password)).user;
+    return {db,functions,uid:user.uid};
+  }
+  const operator=await login('operator'),owner=await login('owner'),other=await login('other');
+  const grant=(who,data)=>httpsCallable(who.functions,'setIncrementalAccess')(data);
+  const change={uid:owner.uid,state:'enabled',expectedRevision:0};
+  await assert.rejects(grant(owner,change));await assert.rejects(grant(other,change));
+  assert.deepEqual((await grant(operator,change)).data,{state:'enabled',revision:1});
+  await assert.rejects(grant(operator,change));
+  const {createSyncKey,wrapSyncKey,unwrapSyncKey}=await vite.ssrLoadModule('/src/incrementalKeyring.ts');
+  const {deriveVaultKey,newSalt,encryptVault}=await vite.ssrLoadModule('/src/crypto.ts');
+  const {planIncremental,restoreIncremental}=await vite.ssrLoadModule('/src/incrementalVault.ts');
+  const {incrementalTransport,stageSyncKey}=await vite.ssrLoadModule('/src/incrementalTransport.ts');
+  const {sendSyncPlan}=await vite.ssrLoadModule('/src/incrementalSync.ts');
+  const {blankEntry,newVault}=await vite.ssrLoadModule('/src/types.ts');
+  const salt=newSalt(),wrapping=await deriveVaultKey(password,salt);
+  const identity={uid:owner.uid,vaultId:crypto.randomUUID(),master:await createSyncKey()};
+  const key=await wrapSyncKey(identity.master,wrapping,owner.uid,identity.vaultId,'key1',salt);
+  await stageSyncKey(owner.db,key,()=>owner.uid);
+  const transport=incrementalTransport(owner.db,owner.functions,owner.uid,identity.vaultId,'device','key1',()=>owner.uid);
+  const vault={...newVault(),entries:[{...blankEntry(),title:'Synthetic',password:'test',images:['data:image/png;base64,'+'A'.repeat(300000)]}]};
+  const legacy=await encryptVault({...vault,entries:[{...vault.entries[0],images:[]}]},wrapping,salt);
+  await setDoc(doc(owner.db,'vaults',owner.uid),{envelope:legacy,updatedAt:serverTimestamp()});
+  const plan=await planIncremental(identity,vault);
+  assert.equal(await sendSyncPlan(transport,plan,null,legacy.nonce+':'+legacy.updatedAt,identity),1);
+  assert.deepEqual((await httpsCallable(owner.functions,'getIncrementalLegacyArchive')({})).data.legacyEnvelope,legacy);
+  await assert.rejects(httpsCallable(other.functions,'getIncrementalLegacyArchive')({}));
+  assert.deepEqual((await restoreIncremental(identity,plan.snapshot.root,r=>transport.fetch(r))).vault.entries,vault.entries);
+  await assert.rejects(getDocFromServer(doc(other.db,'vaults',owner.uid,'incrementalHeads','current')));
+  await assert.rejects(setDoc(doc(owner.db,'incrementalAccess',owner.uid),{state:'enabled'}));
+  await assert.rejects(httpsCallable(other.functions,'activateIncrementalSync')({uid:owner.uid,vaultId:identity.vaultId,keyId:'key1',deviceId:'device',root:plan.snapshot.root,expected:null,baseline:null}));
+  const salt2=newSalt(),wrapping2=await deriveVaultKey('synthetic rotated password',salt2);
+  await stageSyncKey(owner.db,await wrapSyncKey(identity.master,wrapping2,owner.uid,identity.vaultId,'key2',salt2),()=>owner.uid);
+  const rotation={vaultId:identity.vaultId,keyId:'key2',expectedKeyId:'key1',expectedRoot:plan.snapshot.root.revision};
+  await assert.rejects(httpsCallable(other.functions,'rotateIncrementalWrappingKey')(rotation));
+  assert.deepEqual((await httpsCallable(owner.functions,'rotateIncrementalWrappingKey')(rotation)).data,{keyId:'key2'});
+  const rotated=await unwrapSyncKey((await getDocFromServer(doc(owner.db,'vaults',owner.uid,'incrementalKeys','key2'))).data(),wrapping2,owner.uid,identity.vaultId,'key2');
+  assert.deepEqual((await restoreIncremental({...identity,master:rotated},plan.snapshot.root,r=>transport.fetch(r))).vault.entries,vault.entries);
+  assert.deepEqual((await grant(operator,{...change,state:'frozen',expectedRevision:1})).data,{state:'frozen',revision:2});
+  await assert.rejects(transport.activate(plan.snapshot.root,null,null));
+  console.log('P017_AUTH_CALLABLE_EMULATOR_OK');
+} finally {await vite.close();for(const app of apps)await deleteApp(app);await require('firebase-admin/app').deleteApp(admin);}

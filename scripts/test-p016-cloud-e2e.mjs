@@ -22,8 +22,7 @@ try{
     if(!id.replaceAll('\\','/').endsWith('/src/cloud.ts'))return;
     const anchor='const db = app ? getFirestore(app) : null;';
     if(!source.includes(anchor))throw Error('Cloud emulator hook no longer matches');
-    return `import {connectAuthEmulator} from 'firebase/auth';
-import {connectFirestoreEmulator,disableNetwork,enableNetwork} from 'firebase/firestore';
+    return `import {disableNetwork,enableNetwork} from 'firebase/firestore';
 `+source.replace(anchor,anchor+`
 if(!auth || !db) throw Error('Missing emulator configuration');
 connectAuthEmulator(auth,'http://127.0.0.1:9199',{disableWarnings:true});

@@ -8,6 +8,7 @@
 async function removeOwnAccount(uid, db = require('firebase-admin/firestore').getFirestore(), auth = require('firebase-admin/auth').getAuth()) {
   if (!uid || typeof uid !== 'string') throw new Error('Missing authenticated user identity');
   const vault = db.doc('vaults/' + uid);
+  await db.recursiveDelete(db.doc('incrementalAccess/' + uid));
   // Includes nested chunk parts, even if a staging upload never created its manifest.
   // recursiveDelete is scoped to this authenticated user's vault subtree.
   await db.recursiveDelete(vault);

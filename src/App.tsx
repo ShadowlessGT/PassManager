@@ -87,6 +87,10 @@ import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableD
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, confirmChunkCloudCompatibility, checkCloudUploadCapacity, cloudAccountFormat, onCloudEmailChange } from './cloud';
 import type {CloudFormatMode} from './cloudFormatPolicy';
 import { googleSignInErrorText } from './googleAuthError';
+import {incrementalLabEnabled} from './cloud';
+import {incrementalLabOwns} from './incrementalLab';
+import IncrementalLabPanel from './IncrementalLabPanel';
+import {sameValue} from './incrementalMerge';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
 const NAV: { id: Tab; label: string; icon: typeof KeyRound }[] = [
@@ -723,7 +727,7 @@ export default function App() {
     cloudRetryAfter.current=0; cloudRetryFailures.current=0; cloudBlockedRevision.current=null;
     const flush=async()=>{
       const uid=cloudUid();
-      if(stopped || !uid || cloudWorkerBusy.current || Date.now()<cloudRetryAfter.current || !readCloudState(uid).enabled) return;
+      if(stopped || !uid || incrementalLabOwns(uid) || cloudWorkerBusy.current || Date.now()<cloudRetryAfter.current || !readCloudState(uid).enabled) return;
       cloudWorkerBusy.current=true;
       let revision:string|null=null;
       try {
@@ -739,7 +743,7 @@ export default function App() {
         }
         if(!stopped)setCloudWait('');
         await syncPendingCloud(pending,{
-          allowed:()=>cloudUid()===uid && readCloudState(uid).enabled,
+          allowed:()=>cloudUid()===uid && !incrementalLabOwns(uid) && readCloudState(uid).enabled,
           local:readLocalVault,download:()=>cloudDownload(uid),
           upload:(env,expected)=>cloudUpload(env,expected,uid,()=>readCloudState(uid).enabled),
           verified:(remote,count)=>writeCloudState(uid,verifiedCloudState(remote,count,true)),
@@ -857,24 +861,29 @@ export default function App() {
   }
 
 
-  async function mutateVault(transform: (current: VaultData) => VaultData): Promise<void> {
+  async function mutateVault(transform: (current: VaultData) => VaultData,removed?:{entries?:string[];categories?:string[]},owner?:string): Promise<void> {
     const activeKey = key, activeSalt = salt;
     const task = writes.current.catch(() => {}).then(async () => {
       const current = dataRef.current;
+      if(owner && cloudUid()!==owner)throw new Error('ACCOUNT_CHANGED');
       if (!current || !activeKey || !activeSalt) throw new Error('Tresor ist gesperrt.');
       const next = transform(current);
       const encrypted = await encryptVault(next, activeKey, activeSalt);
       if(!persistedEnvelope.current) throw new Error('Tresorstatus fehlt. Bitte erneut öffnen.');
       const checked=await decryptVault(encrypted,activeKey);
       if(JSON.stringify(checked)!==JSON.stringify(next)) throw new Error('Tresorprüfung fehlgeschlagen.');
+      if(owner && cloudUid()!==owner)throw new Error('ACCOUNT_CHANGED');
       // Persist and verify the independent Android copy before acknowledging the edit.
       await saveReplica(encrypted);
       const uid=cloudUid();
       const cloudState=uid ? readCloudState(uid) : null;
-      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled
+      const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && !incrementalLabOwns(uid)
         ? {uid,envelope:await encryptVault(backupData(next,preferences,true),activeKey,activeSalt),
           expectedRevision:cloudState.revision,count:next.entries.length,sourceNonce:encrypted.nonce} : undefined;
-      await writeLocalVault(encrypted,persistedEnvelope.current,pending);
+      const removal=uid && incrementalLabOwns(uid)?{uid,entries:removed?.entries??[],categories:removed?.categories??[],
+        presentEntries:next.entries.map(e=>e.id),presentCategories:(next.categories??[]).map(c=>c.id)}:undefined;
+      if(owner && cloudUid()!==owner)throw new Error('ACCOUNT_CHANGED');
+      await writeLocalVault(encrypted,persistedEnvelope.current,pending,removal);
       persistedEnvelope.current=encrypted;
       void maintainLocalRetention(activeKey,activeSalt).catch(()=>{/* Retention failure must preserve the saved vault. */});
       if (preferences.autoSnapshotEnabled) {
@@ -923,7 +932,7 @@ export default function App() {
     return savedName;
   }
   async function deleteCategory(id: string) {
-    await mutateVault(current => removeCategory(current, id));
+    await mutateVault(current => removeCategory(current, id),{categories:[id]});
     setNotice('Kategorie entfernt; Einträge bleiben erhalten');
   }
 
@@ -938,7 +947,7 @@ export default function App() {
     catch { setNotice('Verschieben fehlgeschlagen'); }
   }
   async function eraseTrashed(id: string) {
-    await mutateVault(current => eraseTrashedEntry(current,id));
+    await mutateVault(current => eraseTrashedEntry(current,id),{entries:[id]});
     setNotice('Eintrag endgültig entfernt');
   }
 
@@ -1132,6 +1141,7 @@ export default function App() {
   }
 
   async function changeMasterPassword(previous: string, next: string) {
+    if(incrementalLabOwns(cloudUid()))throw new Error('Im P0.17-Labor muss zuerst der Schlüsselwechsel der Cloud-Synchronisierung qualifiziert werden.');
     if (!key || !dataRef.current) throw new Error('Tresor gesperrt.');
     await writes.current;
     const encrypted = await readLocalVault();
@@ -1475,6 +1485,11 @@ export default function App() {
   return (
     <div className={(simple ? 'app-shell simple-ui text-' + preferences.textSize : 'app-shell expert-ui')+
       (tab==='vault'?' vault-landing':'')}>
+      {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='account'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
+        autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
+        onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);setTab('account');}}
+        getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return dataRef.current;}}
+        replaceLocal={async(expected,next,uid)=>{await mutateVault(current=>{if(!sameValue(current,expected))throw new Error('Tresor geändert.');return next;},undefined,uid);}}/>}
       <div className="app-content">
         <header className="topbar">
           <button type="button" className="brand-line recommend-brand" aria-label={recommendLabel} title={recommendLabel} onClick={() => setShowRecommend(true)}><span className="brand-icon"><img src="/parola-icon.png" alt="" /></span><span><strong>Passwort Manager: <span>Parola</span></strong><small>SHADOWLESS STUDIOS</small></span></button>
@@ -1891,6 +1906,8 @@ export default function App() {
           <div className="detail-top"><div className="detail-avatar">{selected.images[0] ? <button className="detail-avatar-image" type="button" aria-label="Eintragsbild vergrößern" onClick={() => setPreviewImage(0)}><img src={selected.images[0]} alt=""/></button> :
               selected.icon ? <EntryIcon id={selected.icon} size={34}/> : getInitials(selected.title)}</div><h2 className="detail-entry-name">{selected.icon && <EntryIcon id={selected.icon} size={22}/>}<span>{selected.title}</span></h2>{selected.description && <p>{selected.description}</p>}<div className="tag-row">{selected.person && <span>{selected.person}</span>}{selected.categories.map(tag => <span key={tag}>{tag}</span>)}{(selected.tags??[]).map(tag=><span key={tag}>#{tag}</span>)}</div></div>
           <div className="detail-fields">
+            {incrementalLabOwns(cloudAccountUid) && <button type="button" className="secondary-btn" onClick={()=>
+              window.dispatchEvent(new CustomEvent('parola-p017-single',{detail:selected.id}))}>Diesen Eintrag synchronisieren</button>}
             <button type="button" className="secondary-btn detail-favorite" aria-pressed={selected.favorite} onClick={()=>void toggleFavorite(selected)}><Star size={18} fill={selected.favorite?'currentColor':'none'}/>{selected.favorite?'Favorit entfernen':'Als Favorit markieren'}</button>
             {selected.username && <div className="detail-field"><span><UserRound size={16}/> Benutzername</span><div><strong>{selected.username}</strong><button className="icon-btn compact" onClick={() => void copyValue(selected.username, 'Benutzername', selected.id, 'Benutzername')} aria-label="Benutzername kopieren"><Copy size={18}/></button></div></div>}
             {selected.email && <div className="detail-field"><span><Mail size={16}/> E-Mail</span><div><strong>{selected.email}</strong><button className="icon-btn compact" onClick={() => void copyValue(selected.email, 'E-Mail', selected.id, 'E-Mail')} aria-label="E-Mail kopieren"><Copy size={18}/></button></div></div>}

@@ -3,8 +3,11 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function owner(uid) { return request.auth != null && request.auth.uid == uid; }
     function chunkAllowed(uid) {
-      return get(/databases/$(database)/documents/cloudFormatAccess/$(uid)).data.state == 'enabled';
+      return !incrementalActive(uid) && get(/databases/$(database)/documents/cloudFormatAccess/$(uid)).data.state == 'enabled';
     }
+    function incrementalActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/incrementalHeads/current); }
+    function incrementalAllowed(uid) { return get(/databases/$(database)/documents/incrementalAccess/$(uid)).data.state == 'enabled'; }
+    function syncId(v) { return v is string && v.matches('^[a-zA-Z0-9_-]{1,128}$'); }
     function chunkActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/chunkHeads/current); }
     function validRootVersion(uid) {
       let n=request.resource.data;
@@ -33,9 +36,9 @@ service cloud.firestore {
     // Client writes only encrypted vault envelopes; Firebase never receives secret plaintext.
     match /vaults/{uid} {
       // Legacy clients must not read a stale root after a chunk head is active.
-      allow read: if owner(uid) && !chunkActive(uid);
-      allow delete: if owner(uid) && !chunkActive(uid);
-      allow create, update: if !chunkActive(uid) && request.auth != null
+      allow read: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid);
+      allow delete: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid);
+      allow create, update: if !chunkActive(uid) && !incrementalActive(uid) && request.auth != null
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['envelope','updatedAt','vaultId','revision','previousRevision','deviceId'])
         && validRootVersion(uid)
@@ -59,8 +62,8 @@ service cloud.firestore {
     // Immutable encrypted generations are scoped to the authenticated owner.
     match /vaults/{uid}/generations/{generation} {
       allow read: if owner(uid);
-      allow delete: if owner(uid) && !chunkActive(uid);
-      allow create: if request.auth != null && request.auth.uid == uid
+      allow delete: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid);
+      allow create: if !incrementalActive(uid) && request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['envelope','updatedAt'])
         && request.resource.data.envelope is map
         && request.resource.data.envelope.keys().hasOnly(['v','iterations','salt','nonce','ciphertext','updatedAt'])
@@ -81,7 +84,7 @@ service cloud.firestore {
     }
     // Candidate chunk protocol. Deployment requires separate production approval.
     match /vaults/{uid}/chunkHeads/{head} {
-      allow read: if owner(uid);
+      allow read: if owner(uid) && !incrementalActive(uid);
       allow create: if owner(uid) && chunkAllowed(uid) && head == 'current' && validChunkHead(uid)
         && getAfter(/databases/$(database)/documents/vaults/$(uid)/chunkStaging/$(request.resource.data.generationId)).data.state == 'committed'
         && request.resource.data.revision == 1
@@ -145,6 +148,36 @@ service cloud.firestore {
     match /cloudFormatAccess/{uid} {
       allow read: if owner(uid);
       allow write: if false;
+    }
+    // P0.17 is dormant until a server administrator grants the individual account.
+    match /incrementalAccess/{uid} { allow read: if owner(uid); allow write: if false; }
+    match /vaults/{uid}/incrementalHeads/{head} { allow read: if owner(uid); allow write: if false; }
+    match /vaults/{uid}/incrementalCommits/{revision} { allow read: if owner(uid); allow write: if false; }
+    match /vaults/{uid}/incrementalKeys/{keyId} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && incrementalAllowed(uid) && syncId(keyId)
+        && request.resource.data.keys().hasOnly(['format','uid','vaultId','keyId','wrappingSalt','nonce','ciphertext'])
+        && request.resource.data.format == 1 && request.resource.data.uid == uid
+        && syncId(request.resource.data.vaultId) && request.resource.data.keyId == keyId
+        && request.resource.data.wrappingSalt is string && request.resource.data.wrappingSalt.size() == 24
+        && request.resource.data.nonce is string && request.resource.data.nonce.size() == 16
+        && request.resource.data.ciphertext is string && request.resource.data.ciphertext.size() == 64;
+      allow update, delete: if false;
+    }
+    match /vaults/{uid}/incrementalObjects/{revision} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && incrementalAllowed(uid) && syncId(revision)
+        && request.resource.data.keys().hasOnly(['format','context','nonce','ciphertext'])
+        && request.resource.data.format == 1
+        && request.resource.data.context.keys().hasOnly(['uid','vaultId','kind','objectId','revision','parents'])
+        && request.resource.data.context.uid == uid && syncId(request.resource.data.context.vaultId)
+        && request.resource.data.context.revision == revision && syncId(request.resource.data.context.objectId)
+        && request.resource.data.context.kind in ['entry','category','attachment','settings','manifest','fragment']
+        && request.resource.data.context.parents is list && request.resource.data.context.parents.size() <= 2
+        && request.resource.data.nonce is string && request.resource.data.nonce.size() == 16
+        && request.resource.data.ciphertext is string && request.resource.data.ciphertext.size() > 20
+        && request.resource.data.ciphertext.size() <= 250000;
+      allow update, delete: if false;
     }
     // Entitlements can be created/modified ONLY by trusted Admin SDK Functions.
     match /accessEntitlements/{uid} {

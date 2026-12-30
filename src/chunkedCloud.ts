@@ -141,8 +141,8 @@ export async function downloadChunked(db:Firestore,uid:string,getUid:()=>string|
 export async function listChunkMetadataPage(db:Firestore,uid:string,getUid:()=>string|null,cursor?:string):
   Promise<{entries:{id:string;createdAt:number}[];next:string|null}> {
   checkUid(uid,getUid);
-  const h=await getDocFromServer(headRef(db,uid));
-  let id:string|null=cursor??(h.exists()?(h.data() as Head).generationId:null);
+  const h=cursor?null:await getDocFromServer(headRef(db,uid));
+  let id:string|null=cursor??(h?.exists()?(h.data() as Head).generationId:null);
   const entries:{id:string;createdAt:number}[]=[],seen=new Set<string>();
   while(id && entries.length<30 && seen.size<256) {
     checkUid(uid,getUid);

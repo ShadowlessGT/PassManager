@@ -1,9 +1,9 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser } from 'firebase/auth';
+import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, connectAuthEmulator } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { getFirestore, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFirestore, connectFirestoreEmulator, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
+import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
 import {chunkedCloudEnabled, checkCloudCapacity, uploadChunked, downloadChunked, listChunkMetadataPage,downloadChunkGeneration,planChunkPrune,needsChunkMigration} from './chunkedCloud';
@@ -20,6 +20,22 @@ export const cloudConfigured = Object.values(firebaseConfig).every(Boolean);
 const app = cloudConfigured ? (getApps().length ? getApp() : initializeApp(firebaseConfig)) : null;
 const auth = app ? (typeof window==='undefined'?getAuth(app):initializeAuth(app, { persistence:[indexedDBLocalPersistence,browserLocalPersistence], popupRedirectResolver:browserPopupRedirectResolver })) : null;
 const db = app ? getFirestore(app) : null;
+// P0.17 qualification is deliberately restricted to a local demo project.
+export const incrementalLabEnabled=Boolean(import.meta.env.DEV && import.meta.env.VITE_P017_LOCAL_LAB==='true' &&
+  import.meta.env.VITE_P017_EMULATORS==='true' && firebaseConfig.projectId?.startsWith('demo-'));
+if(incrementalLabEnabled && app && auth && db) {
+  connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+  connectFirestoreEmulator(db,'127.0.0.1',8080);
+  connectFunctionsEmulator(getFunctions(app,'europe-west3'),'127.0.0.1',5001);
+}
+
+export async function incrementalLabConnection(uid:string) {
+  if(!incrementalLabEnabled || !app || !db || cloudUid()!==uid)throw new Error('SYNC_LAB_DISABLED');
+  const [access,head]=await Promise.all([getDocFromServer(doc(db,'incrementalAccess',uid)),
+    getDocFromServer(doc(db,'vaults',uid,'incrementalHeads','current'))]);
+  if(cloudUid()!==uid || access.data()?.state!=='enabled')throw new Error('SYNC_ACCESS_REQUIRED');
+  return {db,functions:getFunctions(app,'europe-west3'),head:head.exists()?head.data():null};
+}
 
 export function cloudUid(): string | null { return auth?.currentUser?.uid ?? null; }
 /** Only call from an explicit user action. Existing cloud consent cannot authorize a format change. */

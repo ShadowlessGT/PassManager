@@ -1,0 +1,684 @@
+{
+  "currency": "USD",
+  "rates": {
+    "read": 3.9e-7,
+    "write": 0.00000117,
+    "delete": 1.3e-7,
+    "storage": 0.117
+  },
+  "assumptions": "Monthly estimate; 10 retained V40 generations, all V41 revisions retained, one receiving device, no free tier, transfer at illustrative $0.11/GiB; excludes function compute, index overhead and retries.",
+  "scenarios": [
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 2,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 42000,
+          "writes": 24000,
+          "deletes": 0,
+          "storageGiB": 0.03454647958278656,
+          "transferGiB": 0.20727887749671936,
+          "functions": 0,
+          "firestoreUsd": 0.0485,
+          "internetUsdAt011": 0.0228
+        },
+        "v41": {
+          "reads": 126000,
+          "writes": 30000,
+          "deletes": 0,
+          "storageGiB": 0.05147922784090042,
+          "transferGiB": 0.04102103412151337,
+          "functions": 6000,
+          "firestoreUsd": 0.0903,
+          "internetUsdAt011": 0.0045
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 2,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 420000,
+          "writes": 240000,
+          "deletes": 0,
+          "storageGiB": 0.3454647958278656,
+          "transferGiB": 2.0727887749671936,
+          "functions": 0,
+          "firestoreUsd": 0.485,
+          "internetUsdAt011": 0.228
+        },
+        "v41": {
+          "reads": 1260000,
+          "writes": 300000,
+          "deletes": 0,
+          "storageGiB": 0.5147922784090042,
+          "transferGiB": 0.41021034121513367,
+          "functions": 60000,
+          "firestoreUsd": 0.9026,
+          "internetUsdAt011": 0.0451
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 2,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 4200000,
+          "writes": 2400000,
+          "deletes": 0,
+          "storageGiB": 3.454647958278656,
+          "transferGiB": 20.727887749671936,
+          "functions": 0,
+          "firestoreUsd": 4.8502,
+          "internetUsdAt011": 2.2801
+        },
+        "v41": {
+          "reads": 12600000,
+          "writes": 3000000,
+          "deletes": 0,
+          "storageGiB": 5.147922784090042,
+          "transferGiB": 4.102103412151337,
+          "functions": 600000,
+          "firestoreUsd": 9.0263,
+          "internetUsdAt011": 0.4512
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 2,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 42000000,
+          "writes": 24000000,
+          "deletes": 0,
+          "storageGiB": 34.54647958278656,
+          "transferGiB": 207.27887749671936,
+          "functions": 0,
+          "firestoreUsd": 48.5019,
+          "internetUsdAt011": 22.8007
+        },
+        "v41": {
+          "reads": 126000000,
+          "writes": 30000000,
+          "deletes": 0,
+          "storageGiB": 51.47922784090042,
+          "transferGiB": 41.02103412151337,
+          "functions": 6000000,
+          "firestoreUsd": 90.2631,
+          "internetUsdAt011": 4.5123
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 20,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 420000,
+          "writes": 240000,
+          "deletes": 0,
+          "storageGiB": 0.03454647958278656,
+          "transferGiB": 2.0727887749671936,
+          "functions": 0,
+          "firestoreUsd": 0.4486,
+          "internetUsdAt011": 0.228
+        },
+        "v41": {
+          "reads": 1260000,
+          "writes": 300000,
+          "deletes": 0,
+          "storageGiB": 0.4206685349345207,
+          "transferGiB": 0.41021034121513367,
+          "functions": 60000,
+          "firestoreUsd": 0.8916,
+          "internetUsdAt011": 0.0451
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 20,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 4200000,
+          "writes": 2400000,
+          "deletes": 0,
+          "storageGiB": 0.3454647958278656,
+          "transferGiB": 20.727887749671936,
+          "functions": 0,
+          "firestoreUsd": 4.4864,
+          "internetUsdAt011": 2.2801
+        },
+        "v41": {
+          "reads": 12600000,
+          "writes": 3000000,
+          "deletes": 0,
+          "storageGiB": 4.206685349345207,
+          "transferGiB": 4.102103412151337,
+          "functions": 600000,
+          "firestoreUsd": 8.9162,
+          "internetUsdAt011": 0.4512
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 20,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 42000000,
+          "writes": 24000000,
+          "deletes": 0,
+          "storageGiB": 3.454647958278656,
+          "transferGiB": 207.27887749671936,
+          "functions": 0,
+          "firestoreUsd": 44.8642,
+          "internetUsdAt011": 22.8007
+        },
+        "v41": {
+          "reads": 126000000,
+          "writes": 30000000,
+          "deletes": 0,
+          "storageGiB": 42.06685349345207,
+          "transferGiB": 41.02103412151337,
+          "functions": 6000000,
+          "firestoreUsd": 89.1618,
+          "internetUsdAt011": 4.5123
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "attachmentMiB": 0,
+      "editsPerDay": 20,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 420000000,
+          "writes": 240000000,
+          "deletes": 0,
+          "storageGiB": 34.54647958278656,
+          "transferGiB": 2072.7887749671936,
+          "functions": 0,
+          "firestoreUsd": 448.6419,
+          "internetUsdAt011": 228.0068
+        },
+        "v41": {
+          "reads": 1260000000,
+          "writes": 300000000,
+          "deletes": 0,
+          "storageGiB": 420.6685349345207,
+          "transferGiB": 410.21034121513367,
+          "functions": 60000000,
+          "firestoreUsd": 891.6182,
+          "internetUsdAt011": 45.1231
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 2,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 606000,
+          "writes": 306000,
+          "deletes": 0,
+          "storageGiB": 13.19400779902935,
+          "transferGiB": 79.1640467941761,
+          "functions": 0,
+          "firestoreUsd": 2.1381,
+          "internetUsdAt011": 8.708
+        },
+        "v41": {
+          "reads": 126000,
+          "writes": 30000,
+          "deletes": 0,
+          "storageGiB": 1.4210764318704605,
+          "transferGiB": 0.067954882979393,
+          "functions": 6000,
+          "firestoreUsd": 0.2505,
+          "internetUsdAt011": 0.0075
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 2,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 6060000,
+          "writes": 3060000,
+          "deletes": 0,
+          "storageGiB": 131.9400779902935,
+          "transferGiB": 791.640467941761,
+          "functions": 0,
+          "firestoreUsd": 21.3806,
+          "internetUsdAt011": 87.0805
+        },
+        "v41": {
+          "reads": 1260000,
+          "writes": 300000,
+          "deletes": 0,
+          "storageGiB": 14.210764318704605,
+          "transferGiB": 0.67954882979393,
+          "functions": 60000,
+          "firestoreUsd": 2.5051,
+          "internetUsdAt011": 0.0748
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 2,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 60600000,
+          "writes": 30600000,
+          "deletes": 0,
+          "storageGiB": 1319.400779902935,
+          "transferGiB": 7916.40467941761,
+          "functions": 0,
+          "firestoreUsd": 213.8059,
+          "internetUsdAt011": 870.8045
+        },
+        "v41": {
+          "reads": 12600000,
+          "writes": 3000000,
+          "deletes": 0,
+          "storageGiB": 142.10764318704605,
+          "transferGiB": 6.7954882979393005,
+          "functions": 600000,
+          "firestoreUsd": 25.0506,
+          "internetUsdAt011": 0.7475
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 2,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 606000000,
+          "writes": 306000000,
+          "deletes": 0,
+          "storageGiB": 13194.00779902935,
+          "transferGiB": 79164.0467941761,
+          "functions": 0,
+          "firestoreUsd": 2138.0589,
+          "internetUsdAt011": 8708.0451
+        },
+        "v41": {
+          "reads": 126000000,
+          "writes": 30000000,
+          "deletes": 0,
+          "storageGiB": 1421.0764318704605,
+          "transferGiB": 67.954882979393,
+          "functions": 6000000,
+          "firestoreUsd": 250.5059,
+          "internetUsdAt011": 7.475
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 20,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 6060000,
+          "writes": 3060000,
+          "deletes": 0,
+          "storageGiB": 13.19400779902935,
+          "transferGiB": 791.640467941761,
+          "functions": 0,
+          "firestoreUsd": 7.4873,
+          "internetUsdAt011": 87.0805
+        },
+        "v41": {
+          "reads": 1260000,
+          "writes": 300000,
+          "deletes": 0,
+          "storageGiB": 2.0326703786849976,
+          "transferGiB": 0.67954882979393,
+          "functions": 60000,
+          "firestoreUsd": 1.0802,
+          "internetUsdAt011": 0.0748
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 20,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 60600000,
+          "writes": 30600000,
+          "deletes": 0,
+          "storageGiB": 131.9400779902935,
+          "transferGiB": 7916.40467941761,
+          "functions": 0,
+          "firestoreUsd": 74.873,
+          "internetUsdAt011": 870.8045
+        },
+        "v41": {
+          "reads": 12600000,
+          "writes": 3000000,
+          "deletes": 0,
+          "storageGiB": 20.326703786849976,
+          "transferGiB": 6.7954882979393005,
+          "functions": 600000,
+          "firestoreUsd": 10.8022,
+          "internetUsdAt011": 0.7475
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 20,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 606000000,
+          "writes": 306000000,
+          "deletes": 0,
+          "storageGiB": 1319.400779902935,
+          "transferGiB": 79164.0467941761,
+          "functions": 0,
+          "firestoreUsd": 748.7299,
+          "internetUsdAt011": 8708.0451
+        },
+        "v41": {
+          "reads": 126000000,
+          "writes": 30000000,
+          "deletes": 0,
+          "storageGiB": 203.26703786849976,
+          "transferGiB": 67.954882979393,
+          "functions": 6000000,
+          "firestoreUsd": 108.0222,
+          "internetUsdAt011": 7.475
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "attachmentMiB": 10,
+      "editsPerDay": 20,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 6060000000,
+          "writes": 3060000000,
+          "deletes": 0,
+          "storageGiB": 13194.00779902935,
+          "transferGiB": 791640.467941761,
+          "functions": 0,
+          "firestoreUsd": 7487.2989,
+          "internetUsdAt011": 87080.4515
+        },
+        "v41": {
+          "reads": 1260000000,
+          "writes": 300000000,
+          "deletes": 0,
+          "storageGiB": 2032.6703786849976,
+          "transferGiB": 679.54882979393,
+          "functions": 60000000,
+          "firestoreUsd": 1080.2224,
+          "internetUsdAt011": 74.7504
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 2,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 1734000,
+          "writes": 870000,
+          "deletes": 0,
+          "storageGiB": 39.40890170633793,
+          "transferGiB": 236.45341023802757,
+          "functions": 0,
+          "firestoreUsd": 6.305,
+          "internetUsdAt011": 26.0099
+        },
+        "v41": {
+          "reads": 126000,
+          "writes": 30000,
+          "deletes": 0,
+          "storageGiB": 4.086017981171608,
+          "transferGiB": 0.07535330951213837,
+          "functions": 6000,
+          "firestoreUsd": 0.5623,
+          "internetUsdAt011": 0.0083
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 2,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 17340000,
+          "writes": 8700000,
+          "deletes": 0,
+          "storageGiB": 394.0890170633793,
+          "transferGiB": 2364.5341023802757,
+          "functions": 0,
+          "firestoreUsd": 63.05,
+          "internetUsdAt011": 260.0988
+        },
+        "v41": {
+          "reads": 1260000,
+          "writes": 300000,
+          "deletes": 0,
+          "storageGiB": 40.86017981171608,
+          "transferGiB": 0.7535330951213837,
+          "functions": 60000,
+          "firestoreUsd": 5.623,
+          "internetUsdAt011": 0.0829
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 2,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 173400000,
+          "writes": 87000000,
+          "deletes": 0,
+          "storageGiB": 3940.890170633793,
+          "transferGiB": 23645.341023802757,
+          "functions": 0,
+          "firestoreUsd": 630.5001,
+          "internetUsdAt011": 2600.9875
+        },
+        "v41": {
+          "reads": 12600000,
+          "writes": 3000000,
+          "deletes": 0,
+          "storageGiB": 408.6017981171608,
+          "transferGiB": 7.535330951213837,
+          "functions": 600000,
+          "firestoreUsd": 56.2304,
+          "internetUsdAt011": 0.8289
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 2,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 1734000000,
+          "writes": 870000000,
+          "deletes": 0,
+          "storageGiB": 39408.90170633793,
+          "transferGiB": 236453.41023802757,
+          "functions": 0,
+          "firestoreUsd": 6305.0015,
+          "internetUsdAt011": 26009.8751
+        },
+        "v41": {
+          "reads": 126000000,
+          "writes": 30000000,
+          "deletes": 0,
+          "storageGiB": 4086.017981171608,
+          "transferGiB": 75.35330951213837,
+          "functions": 6000000,
+          "firestoreUsd": 562.3041,
+          "internetUsdAt011": 8.2889
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 20,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 17340000,
+          "writes": 8700000,
+          "deletes": 0,
+          "storageGiB": 39.40890170633793,
+          "transferGiB": 2364.5341023802757,
+          "functions": 0,
+          "firestoreUsd": 21.5524,
+          "internetUsdAt011": 260.0988
+        },
+        "v41": {
+          "reads": 1260000,
+          "writes": 300000,
+          "deletes": 0,
+          "storageGiB": 4.764197766780853,
+          "transferGiB": 0.7535330951213837,
+          "functions": 60000,
+          "firestoreUsd": 1.3998,
+          "internetUsdAt011": 0.0829
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 20,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 173400000,
+          "writes": 87000000,
+          "deletes": 0,
+          "storageGiB": 394.0890170633793,
+          "transferGiB": 23645.341023802757,
+          "functions": 0,
+          "firestoreUsd": 215.5244,
+          "internetUsdAt011": 2600.9875
+        },
+        "v41": {
+          "reads": 12600000,
+          "writes": 3000000,
+          "deletes": 0,
+          "storageGiB": 47.64197766780853,
+          "transferGiB": 7.535330951213837,
+          "functions": 600000,
+          "firestoreUsd": 13.9981,
+          "internetUsdAt011": 0.8289
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 20,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 1734000000,
+          "writes": 870000000,
+          "deletes": 0,
+          "storageGiB": 3940.890170633793,
+          "transferGiB": 236453.41023802757,
+          "functions": 0,
+          "firestoreUsd": 2155.2441,
+          "internetUsdAt011": 26009.8751
+        },
+        "v41": {
+          "reads": 126000000,
+          "writes": 30000000,
+          "deletes": 0,
+          "storageGiB": 476.4197766780853,
+          "transferGiB": 75.35330951213837,
+          "functions": 6000000,
+          "firestoreUsd": 139.9811,
+          "internetUsdAt011": 8.2889
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "attachmentMiB": 30,
+      "editsPerDay": 20,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 17340000000,
+          "writes": 8700000000,
+          "deletes": 0,
+          "storageGiB": 39408.90170633793,
+          "transferGiB": 2364534.1023802757,
+          "functions": 0,
+          "firestoreUsd": 21552.4415,
+          "internetUsdAt011": 260098.7513
+        },
+        "v41": {
+          "reads": 1260000000,
+          "writes": 300000000,
+          "deletes": 0,
+          "storageGiB": 4764.197766780853,
+          "transferGiB": 753.5330951213837,
+          "functions": 60000000,
+          "firestoreUsd": 1399.8111,
+          "internetUsdAt011": 82.8886
+        }
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@
     }
   ],
   "fieldOverrides": [
+    { "collectionGroup": "incrementalObjects", "fieldPath": "ciphertext", "indexes": [] },
     { "collectionGroup": "parts", "fieldPath": "data", "indexes": [] },
     { "collectionGroup": "vaults", "fieldPath": "envelope.ciphertext", "indexes": [] },
     { "collectionGroup": "generations", "fieldPath": "envelope.ciphertext", "indexes": [] }

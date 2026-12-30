@@ -1,6 +1,7 @@
 import type { EncryptedEnvelope } from './crypto';
 import { snapshotDue } from './snapshotPolicy';
 import {appendCloudJob,acknowledgeCloudJob,outboxJobs,type CloudOutbox} from './cloudOutbox';
+import type {SealedObject} from './incrementalCrypto';
 
 const DB_NAME = 'passmanager-vault-v1';
 const STORE = 'encrypted';
@@ -79,7 +80,8 @@ function generationMetadata(sha256:string,previous?:GenerationMetadata):Generati
 }
 
 export type PendingCloudBackup = { uid:string; envelope:EncryptedEnvelope; expectedRevision:string|null; count:number; sourceNonce?:string; latestSourceNonce?:string };
-export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup): Promise<void> {
+type RemovalUpdate={uid:string;entries:string[];categories:string[];presentEntries:string[];presentCategories:string[]};
+export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: EncryptedEnvelope, pending?:PendingCloudBackup,removal?:RemovalUpdate): Promise<void> {
   if (!expected) throw new Error('Expected vault revision required.');
   const digest=await envelopeDigest(envelope);
   const expectedDigest=await envelopeDigest(expected);
@@ -110,10 +112,20 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
             store.put(envelope,KEY);
           };
           const commitWithOutbox=()=>{
-            if(!pending){commit();return;}
+            const commitWithRemovals=()=>{
+              if(!removal){commit();return;}
+              const key='incremental-removals:'+removal.uid,request=store.get(key);
+              request.onsuccess=()=>{
+                const old=request.result as {entries:string[];categories:string[]}|undefined;
+                const merge=(prior:string[],added:string[],present:string[])=>[...new Set([...prior,...added])].filter(id=>!present.includes(id));
+                store.put({entries:merge(old?.entries??[],removal.entries,removal.presentEntries),
+                  categories:merge(old?.categories??[],removal.categories,removal.presentCategories)},key);commit();
+              };
+            };
+            if(!pending){commitWithRemovals();return;}
             const outbox=store.get('cloud-outbox:'+pending.uid);
             outbox.onsuccess=()=>{
-              try {store.put(appendCloudJob(outbox.result,pending),'cloud-outbox:'+pending.uid);commit();}
+              try {store.put(appendCloudJob(outbox.result,pending),'cloud-outbox:'+pending.uid);commitWithRemovals();}
               catch (error) {failure=error instanceof Error && error.message==='CLOUD_OUTBOX_FULL'
                 ?new Error('Cloud-Warteschlange voll. Bitte Verbindung herstellen und Sicherungen abschließen.')
                 :error;tx.abort();}
@@ -134,6 +146,12 @@ export async function writeLocalVault(envelope: EncryptedEnvelope, expected?: En
       tx.onerror=()=>reject(tx.error ?? new Error('Speicherfehler.'));
     });
   } finally { db.close(); }
+}
+
+/** Only opaque IDs of explicitly removed objects are stored beside the encrypted vault. */
+export async function readIncrementalRemovals(uid:string):Promise<{entries:string[];categories:string[]}> {
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(uid))throw new Error('SYNC_CONTEXT_INVALID');
+  return (await transaction('readonly',s=>s.get('incremental-removals:'+uid)))??{entries:[],categories:[]};
 }
 
 /** Rotate atomically while retaining older encrypted generations for recovery. */
@@ -382,6 +400,24 @@ export async function acknowledgePendingCloud(sent:PendingCloudBackup, revision:
       tx.onerror=()=>reject(tx.error??new Error('Outbox update failed'));
     });
   } finally {db.close();}
+}
+
+/** Opaque encrypted sync state. Its revision is compared inside the durable transaction.
+ * A missing state is never interpreted as permission to replace a cloud vault. */
+export async function readIncrementalState(uid:string,vaultId:string):Promise<SealedObject|null> {
+  if(![uid,vaultId].every(x=>/^[a-zA-Z0-9_-]{1,128}$/.test(x)))throw new Error('SYNC_CONTEXT_INVALID');
+  return (await transaction('readonly',s=>s.get(`incremental-state:${uid}:${vaultId}`)))??null;
+}
+export async function writeIncrementalState(uid:string,vaultId:string,state:SealedObject,expected:string|null):Promise<void> {
+  if(![uid,vaultId].every(x=>/^[a-zA-Z0-9_-]{1,128}$/.test(x)) || state.context.uid!==uid || state.context.vaultId!==vaultId ||
+    state.context.kind!=='manifest' || state.context.objectId!=='local-state')throw new Error('SYNC_CONTEXT_INVALID');
+  const db=await connect();
+  try {await new Promise<void>((resolve,reject)=>{
+    const tx=durableTransaction(db),store=tx.objectStore(STORE),key=`incremental-state:${uid}:${vaultId}`,r=store.get(key);
+    r.onsuccess=()=>{if((r.result?.context?.revision??null)!==expected){tx.abort();return;}store.put(state,key);};
+    tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??new Error('SYNC_LOCAL_CONFLICT'));
+    tx.onerror=()=>reject(tx.error??new Error('SYNC_LOCAL_WRITE_FAILED'));
+  });}finally{db.close();}
 }
 
 export async function listStoredGenerations():Promise<string[]> {

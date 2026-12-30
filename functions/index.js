@@ -12,6 +12,41 @@ const store = getFirestore();
 const {pruneChunkGeneration}=require('./chunkRetention');
 const {cleanupOwnChunkStaging}=require('./chunkStagingCleanup');
 const {requireCurrentMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess}=require('./cloudFormatAccess');
+const {activateIncremental,rotateWrappingKey}=require('./incrementalSync');
+exports.activateIncrementalSync=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  try{return await activateIncremental(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp());}
+  catch {throw new HttpsError('failed-precondition','Synchronisierung nicht bestätigt. Stand erneut prüfen.');}
+});
+exports.rotateIncrementalWrappingKey=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  try{return await rotateWrappingKey(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp());}
+  catch{throw new HttpsError('failed-precondition','Schlüsselwechsel nicht bestätigt.');}
+});
+// Expose old backups only as explicitly historical data to the authenticated owner.
+exports.getIncrementalLegacyArchive=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  const uid=requireUser(request),base=store.doc('vaults/'+uid);
+  const [active,chunk,legacy]=await Promise.all([base.collection('incrementalHeads').doc('current'),
+    base.collection('chunkHeads').doc('current'),base].map(r=>r.get()));
+  if(!active.exists)throw new HttpsError('failed-precondition','Kein P0.17-Stand vorhanden.');
+  return {chunkHead:chunk.exists?chunk.data().generationId:null,legacyEnvelope:legacy.exists?legacy.data().envelope:null};
+});
+// Separate server-controlled grant. Never granted automatically on app update.
+exports.setIncrementalAccess=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  let actor;
+  try {actor=await requireCurrentMigrationAdmin(request,getAuth());}
+  catch {throw new HttpsError('permission-denied','Migration administrator required.');}
+  const {uid,state,expectedRevision}=request.data??{};
+  try {validateUid(uid);if(!['enabled','frozen'].includes(state) || !Number.isSafeInteger(expectedRevision) || expectedRevision<0)throw Error();
+    const user=await getAuth().getUser(uid);if(user.disabled)throw Error();}
+  catch {throw new HttpsError('invalid-argument','Invalid account or revision.');}
+  try {return await store.runTransaction(async tx=>{
+    const ref=store.doc('incrementalAccess/'+uid),old=await tx.get(ref),revision=old.exists?old.data().revision:0;
+    if(revision!==expectedRevision)throw Error('CONFLICT');
+    const next={state,revision:revision+1,actor,updatedAt:FieldValue.serverTimestamp()};
+    tx.set(ref,next);tx.create(ref.collection('audit').doc(),next);return {state,revision:revision+1};
+  });}catch {throw new HttpsError('failed-precondition','Access change not confirmed.');}
+});
 exports.getCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async request=>{
   try {await requireCurrentMigrationAdmin(request,getAuth());}catch{throw new HttpsError('permission-denied','Migration administrator required.');}
   try {validateUid(request.data?.uid);}catch{throw new HttpsError('invalid-argument','Invalid account.');}
@@ -33,12 +68,14 @@ exports.setCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async
 exports.cleanupOwnChunkStaging=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:120},async request=>{
   const uid=requireUser(request);
   if(request.data?.uid!==uid)throw new HttpsError('permission-denied','Konto wurde gewechselt.');
+  if((await store.doc('vaults/'+uid+'/incrementalHeads/current').get()).exists)throw new HttpsError('failed-precondition','Historical backups are protected.');
   try{return await cleanupOwnChunkStaging(store,uid);}
   catch{throw new HttpsError('failed-precondition','Zwischenstände konnten nicht sicher bereinigt werden.');}
 });
 // Disabled in clients until this callable and matching rules are deployed.
 exports.pruneOwnChunkGeneration=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:300},async request=>{
   if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  if((await store.doc('vaults/'+request.auth.uid+'/incrementalHeads/current').get()).exists)throw new HttpsError('failed-precondition','Historical backups are protected.');
   try {return await pruneChunkGeneration(store,request.auth.uid,request.data);}
   catch {throw new HttpsError('failed-precondition','Bereinigung konnte nicht sicher bestätigt werden.');}
 });
