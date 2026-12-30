@@ -1,6 +1,5 @@
 import type { EncryptedEnvelope } from './crypto';
 import type { VaultData, VaultEntry } from './types';
-import {MAX_VAULT_CIPHERTEXT} from './vaultLimits';
 
 export const PAROLA_BACKUP_FORMAT = 'parola-encrypted-v1';
 
@@ -71,7 +70,7 @@ function validateEnvelope(input: unknown): EncryptedEnvelope {
       typeof value.salt !== 'string' || typeof value.nonce !== 'string' ||
       typeof value.ciphertext !== 'string' || typeof value.updatedAt !== 'number' ||
       value.salt.length > 1024 || value.nonce.length > 1024 ||
-      value.ciphertext.length < 16 || value.ciphertext.length > MAX_VAULT_CIPHERTEXT) {
+      value.ciphertext.length < 16) {
     throw new Error('Unbekanntes oder beschädigtes Parola-Backup.');
   }
   return value as EncryptedEnvelope;
@@ -86,7 +85,6 @@ export function exportEncryptedBackup(envelope: EncryptedEnvelope): string {
 }
 
 export function parseEncryptedBackup(text: string): EncryptedEnvelope {
-  if (text.length > MAX_VAULT_CIPHERTEXT+4096) throw new Error('Backup überschreitet die erlaubte Größe.');
   let json: unknown;
   try { json = JSON.parse(text); }
   catch { throw new Error('Keine gültige Parola-Backupdatei (JSON).'); }
@@ -108,7 +106,7 @@ export function newBackupFilename(extension: 'parola' | 'csv', date = new Date()
  * Never render or store objects with malformed field/category types.
  */
 export function validateImportedVault(vault: VaultData): VaultData {
-  if (!vault || vault.version !== 1 || !Array.isArray(vault.entries) || vault.entries.length > 10_000 ||
+  if (!vault || vault.version !== 1 || !Array.isArray(vault.entries) ||
       (vault.categories !== undefined && !Array.isArray(vault.categories))) {
     throw new Error('Unbekanntes oder ungültiges Tresorformat.');
   }
@@ -117,9 +115,8 @@ export function validateImportedVault(vault: VaultData): VaultData {
     if (!entry || strings.some(field => typeof entry[field] !== 'string' ||
       entry[field].length > 100_000) || !Array.isArray(entry.categories) ||
       !entry.categories.every(category => typeof category === 'string' && category.length <= 70) ||
-      !Array.isArray(entry.images) || entry.images.length > 12 ||
-      !entry.images.every(image => typeof image === 'string' && image.startsWith('data:image/') &&
-        image.length <= 7_000_000) ||
+      !Array.isArray(entry.images) ||
+      !entry.images.every(image => typeof image === 'string' && image.startsWith('data:image/')) ||
       (entry.icon !== undefined && (typeof entry.icon !== 'string' ||
         entry.icon.length > 64)) ||
       (entry.fields !== undefined && (!Array.isArray(entry.fields) || entry.fields.length > 50 ||

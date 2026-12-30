@@ -1,0 +1,29 @@
+import type {AppLanguage} from './i18n';
+// Create, export, check, choose, password, verify, verified, reopen, failed,
+// mismatch, activate. User data never enters this catalog.
+const lines:Record<AppLanguage,string>={
+ de:'Vollständige Sicherung erstellen|Sicherung speichern|Sicherung überprüfen|Datei auswählen|Master-Passwort der Sicherung|Datei lokal prüfen|Datei lokal entschlüsselt. Inhalt stimmt überein.|Bitte die gespeicherte Datei zur Prüfung auswählen.|Sicherung konnte nicht geprüft werden.|Die Sicherung stimmt nicht mit dem Tresor überein.|Cloud-Synchronisierung aktivieren',
+ en:'Create a complete backup|Save backup|Verify backup|Choose file|Backup master password|Verify locally|File decrypted locally. Contents match.|Select the saved file to verify it.|Backup could not be verified.|Backup does not match the vault.|Enable cloud sync',
+ 'zh-Hans':'创建完整备份|保存备份|验证备份|选择文件|备份主密码|在本地验证|文件已在本地解密，内容一致。|请选择保存的文件进行验证。|无法验证备份。|备份与密码库不一致。|启用云同步',
+ hi:'पूर्ण बैकअप बनाएँ|बैकअप सहेजें|बैकअप जाँचें|फ़ाइल चुनें|बैकअप का मास्टर पासवर्ड|स्थानीय रूप से जाँचें|फ़ाइल डिक्रिप्ट हुई। सामग्री मेल खाती है।|जाँच के लिए सहेजी गई फ़ाइल चुनें।|बैकअप की जाँच नहीं हो सकी।|बैकअप तिजोरी से मेल नहीं खाता।|क्लाउड सिंक चालू करें',
+ es:'Crear copia completa|Guardar copia|Verificar copia|Elegir archivo|Contraseña maestra de la copia|Verificar localmente|Archivo descifrado. El contenido coincide.|Selecciona el archivo guardado para verificarlo.|No se pudo verificar la copia.|La copia no coincide con la bóveda.|Activar sincronización en la nube',
+ ar:'إنشاء نسخة احتياطية كاملة|حفظ النسخة|التحقق من النسخة|اختيار ملف|كلمة المرور الرئيسية للنسخة|التحقق محليًا|تم فك تشفير الملف وتطابق المحتوى.|اختر الملف المحفوظ للتحقق منه.|تعذر التحقق من النسخة.|النسخة لا تطابق الخزنة.|تفعيل المزامنة السحابية',
+ fr:'Créer une sauvegarde complète|Enregistrer la sauvegarde|Vérifier la sauvegarde|Choisir un fichier|Mot de passe maître de la sauvegarde|Vérifier localement|Fichier déchiffré. Le contenu correspond.|Sélectionnez le fichier enregistré pour le vérifier.|Impossible de vérifier la sauvegarde.|La sauvegarde ne correspond pas au coffre.|Activer la synchronisation cloud',
+ bn:'সম্পূর্ণ ব্যাকআপ তৈরি করুন|ব্যাকআপ সংরক্ষণ করুন|ব্যাকআপ যাচাই করুন|ফাইল বাছুন|ব্যাকআপের মাস্টার পাসওয়ার্ড|স্থানীয়ভাবে যাচাই করুন|ফাইল ডিক্রিপ্ট হয়েছে। বিষয়বস্তু মিলে গেছে।|যাচাই করতে সংরক্ষিত ফাইল বাছুন।|ব্যাকআপ যাচাই করা যায়নি।|ব্যাকআপ ভল্টের সঙ্গে মেলে না।|ক্লাউড সিঙ্ক চালু করুন',
+ pt:'Criar backup completo|Salvar backup|Verificar backup|Escolher arquivo|Senha mestra do backup|Verificar localmente|Arquivo descriptografado. Conteúdo correspondente.|Selecione o arquivo salvo para verificar.|Não foi possível verificar o backup.|O backup não corresponde ao cofre.|Ativar sincronização na nuvem',
+ id:'Buat cadangan lengkap|Simpan cadangan|Verifikasi cadangan|Pilih berkas|Kata sandi utama cadangan|Verifikasi secara lokal|Berkas didekripsi. Isinya cocok.|Pilih berkas tersimpan untuk verifikasi.|Cadangan tidak dapat diverifikasi.|Cadangan tidak cocok dengan brankas.|Aktifkan sinkronisasi cloud',
+ ur:'مکمل بیک اپ بنائیں|بیک اپ محفوظ کریں|بیک اپ کی تصدیق کریں|فائل منتخب کریں|بیک اپ کا ماسٹر پاس ورڈ|مقامی طور پر تصدیق کریں|فائل ڈکرپٹ ہو گئی۔ مواد یکساں ہے۔|تصدیق کے لیے محفوظ فائل منتخب کریں۔|بیک اپ کی تصدیق نہیں ہو سکی۔|بیک اپ والٹ سے مختلف ہے۔|کلاؤڈ سنک فعال کریں',
+ ru:'Создать полную копию|Сохранить копию|Проверить копию|Выбрать файл|Мастер-пароль копии|Проверить локально|Файл расшифрован. Содержимое совпадает.|Выберите сохранённый файл для проверки.|Не удалось проверить копию.|Копия не совпадает с хранилищем.|Включить облачную синхронизацию',
+ ja:'完全なバックアップを作成|バックアップを保存|バックアップを検証|ファイルを選択|バックアップのマスターパスワード|ローカルで検証|復号できました。内容は一致します。|保存したファイルを選択して検証してください。|バックアップを検証できませんでした。|バックアップと保管庫が一致しません。|クラウド同期を有効にする',
+ vi:'Tạo bản sao lưu đầy đủ|Lưu bản sao lưu|Xác minh bản sao lưu|Chọn tệp|Mật khẩu chính của bản sao lưu|Xác minh cục bộ|Đã giải mã. Nội dung trùng khớp.|Chọn tệp đã lưu để xác minh.|Không thể xác minh bản sao lưu.|Bản sao lưu không khớp với kho.|Bật đồng bộ đám mây',
+ sw:'Unda nakala kamili|Hifadhi nakala|Thibitisha nakala|Chagua faili|Nenosiri kuu la nakala|Thibitisha hapa|Faili limefunguliwa. Yaliyomo yanafanana.|Chagua faili lililohifadhiwa kuthibitisha.|Nakala haikuweza kuthibitishwa.|Nakala hailingani na hazina.|Washa usawazishaji wa wingu',
+ tr:'Tam yedek oluştur|Yedeği kaydet|Yedeği doğrula|Dosya seç|Yedek ana parolası|Yerel olarak doğrula|Dosya çözüldü. İçerik eşleşiyor.|Doğrulamak için kaydedilen dosyayı seçin.|Yedek doğrulanamadı.|Yedek kasayla eşleşmiyor.|Bulut eşitlemesini aç',
+ ta:'முழு காப்புப்பிரதி உருவாக்கு|காப்புப்பிரதியைச் சேமி|காப்புப்பிரதியைச் சரிபார்|கோப்பைத் தேர்ந்தெடு|காப்புப்பிரதியின் முதன்மை கடவுச்சொல்|உள்ளூரில் சரிபார்|கோப்பு மறைவிலக்கப்பட்டது. உள்ளடக்கம் பொருந்துகிறது.|சரிபார்க்க சேமித்த கோப்பைத் தேர்ந்தெடுக்கவும்.|காப்புப்பிரதியைச் சரிபார்க்க முடியவில்லை.|காப்புப்பிரதி பெட்டகத்துடன் பொருந்தவில்லை.|மேக ஒத்திசைவை இயக்கு',
+ ko:'전체 백업 만들기|백업 저장|백업 확인|파일 선택|백업 마스터 비밀번호|로컬에서 확인|파일이 복호화되었고 내용이 일치합니다.|저장한 파일을 선택하여 확인하세요.|백업을 확인할 수 없습니다.|백업이 보관함과 일치하지 않습니다.|클라우드 동기화 활성화',
+ fa:'ایجاد پشتیبان کامل|ذخیره پشتیبان|بررسی پشتیبان|انتخاب فایل|گذرواژه اصلی پشتیبان|بررسی محلی|فایل رمزگشایی شد. محتوا مطابقت دارد.|فایل ذخیره‌شده را برای بررسی انتخاب کنید.|بررسی پشتیبان ممکن نشد.|پشتیبان با خزانه مطابقت ندارد.|فعال کردن همگام‌سازی ابری',
+ th:'สร้างข้อมูลสำรองทั้งหมด|บันทึกข้อมูลสำรอง|ตรวจสอบข้อมูลสำรอง|เลือกไฟล์|รหัสผ่านหลักของข้อมูลสำรอง|ตรวจสอบในเครื่อง|ถอดรหัสไฟล์แล้ว เนื้อหาตรงกัน|เลือกไฟล์ที่บันทึกเพื่อตรวจสอบ|ไม่สามารถตรวจสอบข้อมูลสำรอง|ข้อมูลสำรองไม่ตรงกับคลัง|เปิดการซิงค์คลาวด์'
+};
+export function backupText(language:AppLanguage){
+ const [create,exportLabel,check,choose,password,verify,verified,reopen,failed,mismatch,activate]=lines[language].split('|');
+ return {create,export:exportLabel,check,choose,password,verify,verified,reopen,failed,mismatch,activate};
+}

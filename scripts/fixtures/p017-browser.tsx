@@ -123,13 +123,8 @@ function Fixture(){
         await waitFor(()=>!!document.querySelector('.external-backup-check [role=status]')?.textContent?.includes('stimmen überein'));
       }
       step='CONNECT_UI';
-      await waitFor(()=>!![...document.querySelectorAll('label')].find(l=>l.textContent?.includes('Master-Passwort lokal')));
-      const field=[...document.querySelectorAll('label')].find(l=>l.textContent?.includes('Master-Passwort lokal'))!.querySelector('input')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,password);
-      field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
-      const checks=[...document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];checks[checks.length-1].click();
-      await waitFor(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent==='Prüfen und verbinden');return !!b && !b.disabled;});
-      click('Prüfen und verbinden');
+      await waitFor(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Cloud-Synchronisierung aktivieren'&&!b.disabled));
+      click('Cloud-Synchronisierung aktivieren');
       stage('connect');
       step='CONNECT_SYNC';
       await waitFor(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Jetzt synchronisieren'));

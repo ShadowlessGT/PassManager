@@ -23,8 +23,10 @@ import BackupPanel from './BackupPanel';
 import SecurityOptions from './SecurityOptions';
 import ChangeMasterPanel from './ChangeMasterPanel';
 import { skipDuplicates } from './importer';
-import { exportEncryptedBackup, exportVaultCsv, newBackupFilename } from './vaultTransfer';
+import { exportVaultCsv, newBackupFilename } from './vaultTransfer';
 import { saveUserExport, saveUserBinaryExport } from './fileExport';
+import {saveStreamBackup,saveLegacyBackup} from './streamBackup';
+import {BackupProgressNotice,reportBackupProgress} from './BackupProgressNotice';
 import { exportVaultXlsx } from './xlsxExport';
 import { resetFailedUnlocks } from './securityAttempts';
 import LicensePanel from './LicensePanel';
@@ -1084,9 +1086,12 @@ export default function App() {
     const latest = dataRef.current;
     if (!latest) throw new Error('Der Tresor wurde inzwischen gesperrt.');
     if (format === 'encrypted') {
-      const encrypted = await encryptVault(backupData(latest,preferences,true),key,salt);
-      await saveUserExport(newBackupFilename('parola'), 'application/json', exportEncryptedBackup(encrypted));
+      const snapshot=backupData(latest,preferencesRef.current,true);
+      let verified:boolean;
+      try {verified=await saveStreamBackup(newBackupFilename('parola'),snapshot,key,salt,reportBackupProgress);}
+      finally {reportBackupProgress(null);}
       setNotice('Verschlüsseltes Parola-Backup exportiert');
+      return verified;
     } else if (format === 'xlsx') {
       const bytes=exportVaultXlsx({...latest,entries:entriesAt(latest,'active')});
       await saveUserBinaryExport('Parola-'+new Date().toISOString().slice(0,10)+'.xlsx',
@@ -1120,7 +1125,7 @@ export default function App() {
     try{
       const encrypted=await readLocalSnapshot(id);
       if(!encrypted)throw new Error('Sicherung nicht mehr vorhanden.');
-      await saveUserExport('Parola-Sicherung-'+id.slice(9)+'.parola','application/json',exportEncryptedBackup(encrypted));
+      await saveLegacyBackup('Parola-Sicherung-'+id.slice(9)+'.parola',encrypted);
       setNotice('Verschlüsseltes Backup exportiert.');
     }catch(error){setNotice(error instanceof Error?error.message:'Export fehlgeschlagen.');}
     finally{setSnapshotBusy(false);}
@@ -2068,6 +2073,7 @@ export default function App() {
         });
         setNotice(incoming.length + ' Einträge mit zugehörigen Bildern verschlüsselt importiert');
       }}/>}
+      <BackupProgressNotice/>
       {showBackupPanel && <BackupPanel existing={entries} onClose={() => setShowBackupPanel(false)}
         onExport={exportVault} onImportVault={importEncryptedVault}/>}
       {showMasterChange && <ChangeMasterPanel onClose={() => setShowMasterChange(false)} onChange={changeMasterPassword}/>}

@@ -1,0 +1,29 @@
+.backup-steps,.backup-step { display:grid; gap:12px; min-width:0; }
+.backup-step { grid-template-columns:2rem minmax(0,1fr); align-items:start; padding:14px;
+  border:1px solid var(--backup-border,#35455e); border-radius:14px; }
+.backup-step > div,.backup-file-field { display:grid; gap:10px; min-width:0; }
+.backup-step-number { display:grid; place-items:center; width:2rem; height:2rem; border-radius:50%;
+  color:#e6efff; background:#294668; font-weight:700; }
+.backup-file-hidden { display:none; }
+.backup-file-field input { width:100%; max-width:100%; min-width:0; }
+.backup-step button { white-space:normal; min-height:44px; justify-self:start; }
+.backup-progress-notice { position:fixed; z-index:100; inset-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right));
+  top:calc(12px + env(safe-area-inset-top)); max-width:460px; margin-inline:auto; display:grid; gap:6px;
+  padding:14px 18px; border-radius:14px; border:1px solid #597394; background:#19283d; color:#eaf2ff;
+  box-shadow:0 8px 24px #0004; pointer-events:none; }
+.backup-progress-notice progress { width:100%; }
+html[data-theme="light"] .backup-step { --backup-border:#bccbdd; }
+html[data-theme="light"] .backup-progress-notice { background:#f5f8ff; color:#173355; }
+.app-shell .app-content { padding-top:calc(22px + env(safe-area-inset-top,0px)); }
+@media(max-width:480px) {
+  .app-shell .app-content { padding-top:calc(14px + env(safe-area-inset-top,0px)); }
+  .backup-step { padding:11px; gap:9px; }
+  .backup-step button { width:100%; }
+}
+
+.backup-file-input { display:none !important; }
+.backup-file-field label { display:grid; gap:8px; }
+.backup-file-field input[type="password"] { box-sizing:border-box; min-height:44px; padding:10px 12px;
+  border:1px solid #59708d; border-radius:10px; background:#202e40; color:#edf4ff; font:inherit; }
+.backup-file-field input[type="password"]:focus-visible { outline:2px solid #629aff; outline-offset:2px; }
+html[data-theme="light"] .backup-file-field input[type="password"] { background:#fff; color:#172b45; border-color:#9eb1ca; }

@@ -2,22 +2,20 @@ import { useState } from 'react';
 import {useBackLayer} from './backNavigation';
 import type { ChangeEvent, FormEvent } from 'react';
 import { ArrowDownToLine, ArrowUpToLine, FileLock2, ShieldCheck, X } from 'lucide-react';
-import { decryptVault, deriveVaultKey } from './crypto';
-import type { EncryptedEnvelope } from './crypto';
-import { parseEncryptedBackup, validateImportedVault } from './vaultTransfer';
+import {readBackupFile} from './streamBackup';
+import {reportBackupProgress} from './BackupProgressNotice';
 import type { VaultData, VaultEntry } from './types';
 import { skipDuplicates } from './importer';
-import {MAX_VAULT_CIPHERTEXT} from './vaultLimits';
 
 type Props = {
   existing: VaultEntry[];
   onClose: () => void;
-  onExport: (format: 'encrypted' | 'csv' | 'xlsx') => Promise<void>;
+  onExport: (format: 'encrypted' | 'csv' | 'xlsx') => Promise<unknown>;
   onImportVault: (vault: VaultData, restorePrefs?:boolean) => Promise<void>;
 };
 
 export default function BackupPanel({ existing, onClose, onExport, onImportVault }: Props) {
-  const [envelope, setEnvelope] = useState<EncryptedEnvelope | null>(null);
+  const [envelope, setEnvelope] = useState<File | null>(null);
   const [password, setPassword] = useState('');
   const [preview, setPreview] = useState<VaultData | null>(null);
   const [skipExisting, setSkipExisting] = useState(true);
@@ -32,10 +30,9 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
     event.target.value = '';
     setEnvelope(null); setPreview(null); setPassword(''); setError(''); setNotice(''); setRestorePrefs(false);
     if (!file) return;
-    if (file.size > MAX_VAULT_CIPHERTEXT+4096) { setError('Backup-Datei überschreitet die unterstützte Maximalgröße.'); return; }
     setBusy(true);
     try {
-      setEnvelope(parseEncryptedBackup(await file.text()));
+      setEnvelope(file);
       setNotice('Verschlüsseltes Backup erkannt. Bitte das Master-Passwort der Sicherung eingeben.');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -46,14 +43,13 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
     if (!envelope || !password) return;
     setBusy(true); setError('');
     try {
-      const derived = await deriveVaultKey(password, envelope.salt);
-      const vault = validateImportedVault(await decryptVault(envelope, derived));
+      const vault = await readBackupFile(envelope,password,reportBackupProgress);
       setPreview(vault);
       setPassword('');
       setNotice('Passwort bestätigt. Die Einträge werden nur nach deiner Bestätigung importiert.');
     } catch {
       setError('Backup lässt sich nicht entschlüsseln. Master-Passwort oder Datei prüfen.');
-    } finally { setBusy(false); }
+    } finally { reportBackupProgress(null);setBusy(false); }
   }
 
   const deduplicated = preview ? skipDuplicates(existing, preview.entries) : null;
@@ -107,7 +103,7 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
         <div className="settings-heading"><span className="settings-icon"><ArrowDownToLine size={20}/></span><div><h3>Parola-Backup importieren</h3>
           <p>Eine eigene verschlüsselte Sicherung von einem anderen Gerät einlesen.</p></div></div>
         <label className="import-drop">Verschlüsselte .parola-Datei auswählen
-          <input type="file" accept=".parola,application/json" onChange={e => void readBackup(e)} disabled={busy}/>
+          <input type="file" accept=".parola,application/json,application/octet-stream" onChange={e => void readBackup(e)} disabled={busy}/>
         </label>
         {envelope && !preview && <form onSubmit={e => void unlockBackup(e)}>
           <label>Master-Passwort dieser Sicherung

@@ -2,7 +2,7 @@ package com.shadowlessstudios.passwordmanager;
 
 import android.util.AtomicFile;
 import java.io.*;
-import java.util.Arrays;
+
 
 /** Writes an encrypted envelope without changing the previous committed file on failure. */
 final class EncryptedReplicaWriter {
@@ -27,7 +27,15 @@ final class EncryptedReplicaWriter {
             stream=null;
             DurableFiles.syncDirectory(target.getParentFile());
             phase.reached("after-finish");
-            if(!Arrays.equals(bytes,atomic.readFully()))throw new IOException("Verification failed");
+            try(InputStream in=atomic.openRead()) {
+                byte[] buffer=new byte[65536];int offset=0,n;
+                while((n=in.read(buffer))!=-1) {
+                    if(offset+n>bytes.length)throw new IOException("Verification failed");
+                    for(int i=0;i<n;i++)if(buffer[i]!=bytes[offset+i])throw new IOException("Verification failed");
+                    offset+=n;
+                }
+                if(offset!=bytes.length)throw new IOException("Verification failed");
+            }
             phase.reached("after-verify");
         } catch(Exception e) {
             if(stream!=null)atomic.failWrite(stream);

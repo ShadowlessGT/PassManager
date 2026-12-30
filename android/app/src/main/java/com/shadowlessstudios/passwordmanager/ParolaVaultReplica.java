@@ -34,12 +34,15 @@ public class ParolaVaultReplica extends Plugin {
         return new File(directory(create), id + ".json");
     }
     private static byte[] readImmutable(File file) throws IOException {
-        if(!file.isFile() || file.length()>100000000)throw new IOException();
-        try(InputStream in=new FileInputStream(file);ByteArrayOutputStream out=new ByteArrayOutputStream()) {
-            byte[] buffer=new byte[65536];int n;
-            while((n=in.read(buffer))!=-1){if(out.size()+n>100000000)throw new IOException();out.write(buffer,0,n);}
-            return out.toByteArray();
+        if(!file.isFile() || file.length()>Integer.MAX_VALUE)throw new IOException();
+        // Legacy native replica API returns a byte array. Its array address
+        // space is a platform constraint, not a configured vault-size limit.
+        byte[] bytes=new byte[(int)file.length()];
+        try(DataInputStream in=new DataInputStream(new FileInputStream(file))) {
+            in.readFully(bytes);
+            if(in.read()!=-1)throw new IOException();
         }
+        return bytes;
     }
     @PluginMethod public void openForensic(PluginCall call) {
         try {
@@ -53,7 +56,7 @@ public class ParolaVaultReplica extends Plugin {
         synchronized (ParolaVaultReplica.class) {
             try {
                 String raw = call.getString("envelope");
-                if (raw == null || raw.length() > 100000000) throw new IOException();
+                if (raw == null) throw new IOException();
                 JSONObject env = new JSONObject(raw);
                 if (env.optInt("v") != 1 || env.optInt("iterations") != 600000 ||
                     env.optString("salt").length() != 24 || env.optString("nonce").length() != 16 ||
