@@ -65,6 +65,12 @@ export default function IncrementalLabPanel(props:Props) {
     busyRef.current=true;setBusy(true);
     try{await fn();return true;}catch(error){
       const code=error instanceof Error?error.message:'';
+      if(import.meta.env.DEV && incrementalLabEnabled) {
+        const raw=(error as {code?:unknown})?.code;
+        const known=['permission-denied','unavailable','failed-precondition','unauthenticated','internal','deadline-exceeded'];
+        const safe=typeof raw==='string'?raw.split('/').pop():'';
+        window.dispatchEvent(new CustomEvent('parola-p017-lab-error',{detail:known.includes(safe??'')?safe:'other'}));
+      }
       const messages:Record<string,string>={BASELINE_DIFFERENT:'Cloud-Sicherung und lokaler Tresor unterscheiden sich. Migration gestoppt.',
         LEGACY_OUTBOX_PENDING:'Eine bisherige Cloud-Sicherung steht noch aus.',SYNC_ACCESS_REQUIRED:'Dieses Testkonto ist nicht freigegeben.',
         JOIN_REQUIRES_MATCHING_VAULT:'Der lokale Tresor muss für den Beitritt vollständig mit dem Cloud-Stand übereinstimmen.',

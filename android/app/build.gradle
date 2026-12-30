@@ -17,6 +17,10 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Never use the production application ID for the P0.17 WebView lab.
+            if (project.hasProperty('p017Lab')) applicationIdSuffix ".p017lab"
+        }
         release {
             minifyEnabled true
             shrinkResources true

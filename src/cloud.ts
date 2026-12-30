@@ -2,7 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, GoogleAuthProvider, signInWithCredential, signInWithPopup, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, connectAuthEmulator } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { getFirestore, connectFirestoreEmulator, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, connectFirestoreEmulator, doc, getDocFromServer, deleteDoc, collection, getDocsFromServer, query, orderBy, limit } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
@@ -19,7 +19,11 @@ const firebaseConfig = {
 export const cloudConfigured = Object.values(firebaseConfig).every(Boolean);
 const app = cloudConfigured ? (getApps().length ? getApp() : initializeApp(firebaseConfig)) : null;
 const auth = app ? (typeof window==='undefined'?getAuth(app):initializeAuth(app, { persistence:[indexedDBLocalPersistence,browserLocalPersistence], popupRedirectResolver:browserPopupRedirectResolver })) : null;
-const db = app ? getFirestore(app) : null;
+// Android WebView can buffer streaming WebChannel responses. Force long polling
+// only for the isolated emulator lab; production settings remain unchanged.
+const labTransport=Boolean(import.meta.env.DEV && import.meta.env.VITE_P017_LOCAL_LAB==='true' &&
+  import.meta.env.VITE_P017_EMULATORS==='true' && firebaseConfig.projectId?.startsWith('demo-'));
+const db = app ? (labTransport ? initializeFirestore(app,{experimentalForceLongPolling:true}) : getFirestore(app)) : null;
 // P0.17 qualification is deliberately restricted to a local demo project.
 export const incrementalLabEnabled=Boolean(import.meta.env.DEV && import.meta.env.VITE_P017_LOCAL_LAB==='true' &&
   import.meta.env.VITE_P017_EMULATORS==='true' && firebaseConfig.projectId?.startsWith('demo-'));
