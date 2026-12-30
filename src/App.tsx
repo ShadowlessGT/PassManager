@@ -30,7 +30,7 @@ import { resetFailedUnlocks } from './securityAttempts';
 import LicensePanel from './LicensePanel';
 import { lookupLicense, cachedLicense, clearLicenseCache } from './license';
 import type { LicenseStatus } from './license';
-import { backupData, applyBackupSettings, preserveLocalImages, cloudFailure } from './backupSettings';
+import { backupData, applyBackupSettings, preserveLocalImages, cloudFailure, portableSettings } from './backupSettings';
 import { checkPlayLicenseServer } from './playBilling';
 import { freeEntryEditError } from './featureGate';
 import InsightsPanel from './InsightsPanel';
@@ -90,6 +90,7 @@ import { googleSignInErrorText } from './googleAuthError';
 import {incrementalLabEnabled,cloudIncrementalStatus} from './cloud';
 import {incrementalLabOwns} from './incrementalLab';
 import IncrementalLabPanel from './IncrementalLabPanel';
+import {FrozenCloudNotice} from './FrozenCloudNotice';
 import {sameValue} from './incrementalMerge';
 import {SETTINGS_PAGES,pageName,searchSettings,type SettingsPage,type SettingId} from './settingsCatalog';
 import {SettingInfo} from './SettingInfo';
@@ -436,7 +437,7 @@ export default function App() {
   const [cloudAccountUid,setCloudAccountUid] = useState<string|null>(cloudUid());
   const [cloudAuthReady,setCloudAuthReady] = useState(!cloudConfigured);
   const [cloudFormat,setCloudFormat]=useState<{uid:string;mode:CloudFormatMode}|null>(null);
-  const [syncFormat,setSyncFormat]=useState<{uid:string;state:'active'|'available'|'not-authorized'|'unknown'}|null>(null);
+  const [syncFormat,setSyncFormat]=useState<{uid:string;state:'active'|'available'|'not-authorized'|'frozen'|'unknown'}|null>(null);
   const [formatCheckVersion,setFormatCheckVersion]=useState(0);
   const [licenseState,setLicenseState] = useState<{uid:string;grant:LicenseStatus}|null>(null);
   const [licenseChecking,setLicenseChecking] = useState(true);
@@ -1687,7 +1688,8 @@ export default function App() {
                 </select></label>
                 {backupTarget==='cloud'?<>
                   <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong> <SettingInfo name="encryption" english={infoEnglish}/> <SettingInfo name="limit" english={infoEnglish}/><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert.</p>
-                    <p role="status">{syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='active'?'Aktiv: inkrementelle Synchronisierung. Es gilt kein einzelnes 900.000-Zeichen-Dokumentlimit.':
+                    <p role="status">{syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'?<FrozenCloudNotice/>:
+                      syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='active'?'Aktiv: inkrementelle Synchronisierung. Es gilt kein einzelnes 900.000-Zeichen-Dokumentlimit.':
                       syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='unknown'?'Cloud-Freigabe derzeit nicht bestätigt. Bitte Status erneut prüfen.':
                       cloudFormat?.uid!==cloudAccountUid?'Cloud-Format noch nicht bestätigt.':
                       cloudFormat.mode==='chunked'?'Segmentiertes Format: bis zu 76.800.000 Base64-Zeichen pro vollständiger Sicherung.':
@@ -1701,7 +1703,7 @@ export default function App() {
                   {cloudEstimate&&syncFormat?.state!=='active'&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
                     {!cloudEstimate.fits?' Die Cloud-Grenze ist überschritten.':` Geschätzte Infrastrukturkosten in Frankfurt etwa ${cloudEstimate.monthlyUsd.toLocaleString('de-DE',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4})} pro Monat bei 30 Änderungen und 50 gespeicherten Generationen.`}
                     {' '}Modell ohne Freikontingente, Steuern oder Rabatte. Tatsächliche Kosten können abweichen.</p>}
-                  {syncFormat?.state!=='active'&&<div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady||syncFormat?.state==='unknown'} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><SettingInfo name="full" english={infoEnglish}/><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>}
+                  {syncFormat?.state!=='active'&&<div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady||syncFormat?.state==='unknown'||syncFormat?.state==='frozen'} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><SettingInfo name="full" english={infoEnglish}/><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>}
                   {cloudAccountUid&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>
                     {cloudHistory.length>0&&<label>Historischer Sicherungsstand<select value="" onChange={e=>selectCloudHistory(e.target.value)}>
                       <option value="">Stand auswählen</option>{cloudHistory.filter(x=>x.uid===cloudAccountUid).map(x=><option key={x.id} value={x.id}>{x.createdAt?new Date(x.createdAt).toLocaleString():'Datum unbekannt'} · {x.id.slice(0,8)}</option>)}
@@ -1952,12 +1954,14 @@ export default function App() {
             </section>}
           </div>}
       {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='settings'&&settingsPage==='cloud'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
+        cloudFrozen={syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'}
         rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
         autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
         onConnected={()=>{setFormatCheckVersion(v=>v+1);setBackupStatusVersion(v=>v+1);}}
         onExportBackup={()=>exportVault('encrypted')}
         onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);openSettings('cloud','incremental');}}
         getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return dataRef.current;}}
+        getBackupLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return {...dataRef.current,backupSettings:portableSettings(preferences)};}}
         replaceLocal={async(expected,next,uid)=>{await mutateVault(current=>{if(!sameValue(current,expected))throw new Error('Tresor geändert.');return next;},undefined,uid);}}/>}
         </main>
       </div>

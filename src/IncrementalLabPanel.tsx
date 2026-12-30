@@ -31,6 +31,8 @@ type Session={identity:SyncIdentity;transport:IncrementalTransport;p:SyncPersist
   legacyHistory:()=>Promise<LegacyItem[]>;legacyEnvelope:(id:string)=>Promise<EncryptedEnvelope>};
 type ConflictView={conflicts:VaultConflict[];preview:VaultData;local:VaultData;head:string};
 type Props={visible:boolean;uid:string|null;vault:VaultData;autoAllowed:boolean;getLocal:()=>Promise<VaultData>;
+  getBackupLocal:()=>Promise<VaultData>;
+  cloudFrozen?:boolean;
   replaceLocal:(expected:VaultData,next:VaultData,uid:string)=>Promise<void>;wrappingKey:CryptoKey;salt:string;
   rotateLocalPassword?:(previous:string,next:string,salt:string)=>Promise<void>;
   onNotice:(message:string)=>void;onConflict:()=>void;onConnected?:()=>void;onExportBackup?:()=>Promise<void>};
@@ -78,9 +80,12 @@ export default function IncrementalLabPanel(props:Props) {
   const changeSession=(s:Session|null)=>{sessionRef.current=s;setSession(s);};
   useEffect(()=>{
     let cancelled=false;setAuthorized(false);
-    if(props.uid && incrementalLabEnabled)void incrementalLabConnection(props.uid).then(()=>{if(!cancelled)setAuthorized(true);}).catch(()=>{});
+    if(props.uid && incrementalLabEnabled && !props.cloudFrozen)void incrementalLabConnection(props.uid).then(()=>{if(!cancelled)setAuthorized(true);}).catch(()=>{});
     return ()=>{cancelled=true;};
-  },[props.uid]);
+  },[props.uid,props.cloudFrozen]);
+  useEffect(()=>{
+    if(props.cloudFrozen){changeSession(null);setStatus('');setVerifiedBackup(null);setProgress(null);}
+  },[props.cloudFrozen]);
   const loadChain=async(db:Awaited<ReturnType<typeof incrementalLabConnection>>['db'],envelope:SyncKeyEnvelope,wrapping:CryptoKey,uid:string,vaultId:string,keyId:string)=>
     unwrapSyncKeyChain(envelope,wrapping,uid,vaultId,keyId,async id=>{
       const s=await getDocFromServer(doc(db,'vaults',uid,'incrementalKeys',id));if(!s.exists())throw Error('SYNC_KEY_MISSING');
@@ -162,7 +167,7 @@ export default function IncrementalLabPanel(props:Props) {
     const entered=password;setPassword('');
     const connection=await incrementalLabConnection(uid),local=await readLocalVault();
     if(!local)throw Error('LOCAL_MISSING');
-    if(!connection.head && (!verifiedBackup || !backupMatches(verifiedBackup,await latest.current.getLocal())))throw Error('EXTERNAL_BACKUP_REQUIRED');
+    if(!connection.head && (!verifiedBackup || !backupMatches(verifiedBackup,await latest.current.getBackupLocal())))throw Error('EXTERNAL_BACKUP_REQUIRED');
     const localWrapping=await deriveVaultKey(entered,local.salt);
     await decryptVault(local,localWrapping); // Verify the entered local master password.
     try{await enrollIncrementalDevice(connection.functions,uid,labDeviceId());}catch{throw Error('DEVICE_ENROLL');}
@@ -215,7 +220,7 @@ export default function IncrementalLabPanel(props:Props) {
       catch{throw Error('LOCAL_ROTATION_PENDING');}
   });
   useEffect(()=>{
-    if(!session || !props.autoAllowed || conflict)return;
+    if(!session || !props.autoAllowed || props.cloudFrozen || conflict)return;
     let timer=0,cancelled=false,failures=0;
     const attempt=async()=>{
       if(cancelled)return;
@@ -229,13 +234,13 @@ export default function IncrementalLabPanel(props:Props) {
     return ()=>{cancelled=true;window.clearTimeout(timer);window.removeEventListener('online',online);};
     // Each durable vault change schedules one attempt. Network failures retry on reconnect or explicit sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[session,props.vault,props.autoAllowed,conflict]);
+  },[session,props.vault,props.autoAllowed,props.cloudFrozen,conflict]);
   const collect=async(s:Session)=>{
     const connection=await incrementalLabConnection(s.identity.uid);
     return collectIncrementalOrphans(s.identity,s.transport,connection.db,connection.functions,cloudUid,async()=> (await s.p.read())?.state??null);
   };
   useEffect(()=>{
-    if(!session || !props.autoAllowed || conflict)return;
+    if(!session || !props.autoAllowed || props.cloudFrozen || conflict)return;
     const key='parola.p017.lab.gc:'+session.identity.uid,month=30*86400000;
     const last=Number(localStorage.getItem(key)??0);
     if(!last){localStorage.setItem(key,String(Date.now()));return;}
@@ -246,7 +251,7 @@ export default function IncrementalLabPanel(props:Props) {
     },5000);
     return ()=>window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[session,props.autoAllowed,conflict,props.vault]);
+  },[session,props.autoAllowed,props.cloudFrozen,conflict,props.vault]);
   const rotate=()=>execute(async()=>{
     const s=sessionRef.current,previous=oldPassword,next=newPassword,confirmation=repeatPassword;
     setOldPassword('');setNewPassword('');setRepeatPassword('');
@@ -304,7 +309,7 @@ export default function IncrementalLabPanel(props:Props) {
     {!session && <>{props.onExportBackup&&<button type="button" disabled={busy} onClick={()=>void execute(async()=>{
       await props.onExportBackup!();setStatus('Verschlüsselter Export angefordert. Prüfe anschließend die gespeicherte Datei.');
     })}>Externe Sicherung exportieren</button>}
-      <ExternalBackupCheck getLocal={()=>latest.current.getLocal()} onVerified={setVerifiedBackup}/>
+      <ExternalBackupCheck getLocal={()=>latest.current.getBackupLocal()} onVerified={setVerifiedBackup}/>
       <label>Master-Passwort lokal eingeben<input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)}/></label>
       <label>Cloud-Master-Passwort bei Schlüsselwechsel (falls abweichend)<input type="password" autoComplete="off" value={cloudPassword} onChange={e=>setCloudPassword(e.target.value)}/></label>
       {props.rotateLocalPassword && <label><input type="checkbox" checked={alignPassword} onChange={e=>setAlignPassword(e.target.checked)}/>

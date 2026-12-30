@@ -9,7 +9,8 @@ import type {EncryptedEnvelope} from './crypto';
 // Read a user-selected external file without importing or modifying the vault.
 export function backupMatches(backup:VaultData,local:VaultData):boolean {
   return !backup.backupWithoutImages && sameValue(backup.entries,local.entries) &&
-    sameValue(backup.categories??[],local.categories??[]);
+    sameValue(backup.categories??[],local.categories??[]) &&
+    sameValue(backup.backupSettings??null,local.backupSettings??null);
 }
 export function ExternalBackupCheck({getLocal,onVerified}:{getLocal:()=>Promise<VaultData>;onVerified:(v:VaultData|null)=>void}){
   const [file,setFile]=useState<EncryptedEnvelope|null>(null),[password,setPassword]=useState('');
@@ -21,12 +22,12 @@ export function ExternalBackupCheck({getLocal,onVerified}:{getLocal:()=>Promise<
       const vault=validateImportedVault(await decryptVault(file,await deriveVaultKey(password,file.salt)));
       const local=await getLocal();
       if(!vault.entries.length || !backupMatches(vault,local)){setMessage('Die Datei stimmt nicht vollständig mit dem lokalen Tresor überein.');return;}
-      onVerified(vault);setMessage('Datei entschlüsselt. Einträge und Kategorien einschließlich Bilder stimmen überein.');
+      onVerified(vault);setMessage('Datei entschlüsselt. Einträge, Kategorien und übertragbare Einstellungen stimmen überein.');
     }catch{setMessage('Datei oder Master-Passwort konnte nicht geprüft werden.');}
     finally{setPassword('');setBusy(false);}
   }
   return <details className="external-backup-check"><summary>Externe Sicherungsdatei prüfen</summary>
-    <p>Erstelle zuerst einen verschlüsselten Export. Wähle die gespeicherte Datei hier zur lokalen Prüfung aus.</p>
+    <p>Erstelle zuerst einen verschlüsselten Export. Geprüft werden Einträge einschließlich Bilder und Historie, Kategorien und übertragbare Einstellungen. Bewahre die Datei zusätzlich außerhalb der App auf.</p>
     <label>Verschlüsselte .parola-Datei<input type="file" accept=".parola,application/json" disabled={busy} onChange={async e=>{
       const selected=e.target.files?.[0];e.target.value='';setFile(null);setPassword('');onVerified(null);setMessage('');
       if(!selected)return;

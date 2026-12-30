@@ -34,6 +34,9 @@ try {
   await db.doc('incrementalAccess/'+user.uid).set({state:'enabled',revision:1});
   const result=new Promise(r=>{finish=r;});
   const fixture={name:'p017-android-fixture',configureServer(server){server.middlewares.use((req,res,next)=>{
+    if(req.method==='POST' && ['/p020-fixture-freeze','/p020-fixture-resume'].includes(req.url)){
+      void db.doc('incrementalAccess/'+user.uid).update({state:req.url.endsWith('freeze')?'frozen':'enabled'}).then(()=>res.end('ok'),()=>{res.statusCode=500;res.end();});return;
+    }
     if(req.url==='/p017-fixture'){res.setHeader('Content-Type','text/html');res.end(`<!doctype html><meta charset="utf-8"><div id="root"></div><script>fetch('/p017-progress?stage=page');window.addEventListener('error',()=>fetch('/p017-progress?stage=script-error'));window.addEventListener('unhandledrejection',()=>fetch('/p017-progress?stage=promise-error'));</script><script type="module" src="/p017-bundle.js"></script>`);return;}
     if(req.url==='/p017-bundle.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle);return;}
     if(req.url?.startsWith('/p017-progress?')){const stage=new URL(req.url,'http://127.0.0.1').searchParams.get('stage');

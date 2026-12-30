@@ -3,10 +3,14 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function owner(uid) { return request.auth != null && request.auth.uid == uid; }
     function chunkAllowed(uid) {
-      return !incrementalActive(uid) && get(/databases/$(database)/documents/cloudFormatAccess/$(uid)).data.state == 'enabled';
+      return !incrementalActive(uid) && !incrementalFrozen(uid) && get(/databases/$(database)/documents/cloudFormatAccess/$(uid)).data.state == 'enabled';
     }
     function incrementalActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/incrementalHeads/current); }
     function incrementalAllowed(uid) { return get(/databases/$(database)/documents/incrementalAccess/$(uid)).data.state == 'enabled'; }
+    function incrementalFrozen(uid) {
+      return exists(/databases/$(database)/documents/incrementalAccess/$(uid)) &&
+        get(/databases/$(database)/documents/incrementalAccess/$(uid)).data.state == 'frozen';
+    }
     function incrementalGcUnlocked(uid) {
       return !exists(/databases/$(database)/documents/incrementalGcLocks/$(uid)) ||
         get(/databases/$(database)/documents/incrementalGcLocks/$(uid)).data.expiresAtMs <= request.time.toMillis();
@@ -42,8 +46,8 @@ service cloud.firestore {
     match /vaults/{uid} {
       // Legacy clients must not read a stale root after a chunk head is active.
       allow read: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid);
-      allow delete: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid);
-      allow create, update: if !chunkActive(uid) && !incrementalActive(uid) && request.auth != null
+      allow delete: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid) && !incrementalFrozen(uid);
+      allow create, update: if !chunkActive(uid) && !incrementalActive(uid) && !incrementalFrozen(uid) && request.auth != null
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['envelope','updatedAt','vaultId','revision','previousRevision','deviceId'])
         && validRootVersion(uid)
@@ -67,8 +71,8 @@ service cloud.firestore {
     // Immutable encrypted generations are scoped to the authenticated owner.
     match /vaults/{uid}/generations/{generation} {
       allow read: if owner(uid);
-      allow delete: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid);
-      allow create: if !incrementalActive(uid) && request.auth != null && request.auth.uid == uid
+      allow delete: if owner(uid) && !chunkActive(uid) && !incrementalActive(uid) && !incrementalFrozen(uid);
+      allow create: if !incrementalActive(uid) && !incrementalFrozen(uid) && request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['envelope','updatedAt'])
         && request.resource.data.envelope is map
         && request.resource.data.envelope.keys().hasOnly(['v','iterations','salt','nonce','ciphertext','updatedAt'])

@@ -8,6 +8,7 @@ import type { EncryptedEnvelope } from './crypto';
 import {uploadEncryptedGeneration,pruneEncryptedGenerations} from './cloudGenerations';
 import {chunkedCloudEnabled, checkCloudCapacity, uploadChunked, downloadChunked, listChunkMetadataPage,downloadChunkGeneration,planChunkPrune,needsChunkMigration} from './chunkedCloud';
 import {cloudFormatMode,type CloudFormatMode} from './cloudFormatPolicy';
+import {resolveIncrementalStatus,type IncrementalStatus} from './incrementalStatus';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -31,14 +32,14 @@ export const incrementalEmulatorLab=labTransport;
 export const incrementalReleaseCandidate=Boolean(!import.meta.env.DEV &&
   import.meta.env.VITE_P017_RELEASE_CANDIDATE==='true' && firebaseConfig.projectId==='password-manager-parola');
 export const incrementalLabEnabled=incrementalEmulatorLab || incrementalReleaseCandidate;
-export async function cloudIncrementalStatus(uid:string):Promise<'active'|'available'|'not-authorized'> {
+export async function cloudIncrementalStatus(uid:string):Promise<IncrementalStatus> {
   if(!incrementalLabEnabled || !db || cloudUid()!==uid)throw new Error('SYNC_ACCESS_REQUIRED');
   const [access,head]=await Promise.all([
     getDocFromServer(doc(db,'incrementalAccess',uid)),
     getDocFromServer(doc(db,'vaults',uid,'incrementalHeads','current'))
   ]);
   if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
-  return head.exists()?'active':access.data()?.state==='enabled'?'available':'not-authorized';
+  return resolveIncrementalStatus(access.data()?.state,head.exists());
 }
 if(incrementalEmulatorLab && app && auth && db) {
   connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});

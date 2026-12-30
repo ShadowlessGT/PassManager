@@ -1,7 +1,10 @@
 import React,{useRef,useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import IncrementalLabPanel from '../../src/IncrementalLabPanel';
-import {cloudSignIn,cloudUid,incrementalLabConnection} from '../../src/cloud';
+import {cloudSignIn,cloudUid,incrementalLabConnection,cloudIncrementalStatus} from '../../src/cloud';
+import {backupData} from '../../src/backupSettings';
+import {DEFAULT_PREFERENCES} from '../../src/preferences';
+import {FrozenCloudNotice} from '../../src/FrozenCloudNotice';
 import {deriveVaultKey,newSalt,encryptVault,decryptVault} from '../../src/crypto';
 import {createLocalVault,readLocalVault,writeLocalVault,replaceVaultAfterPasswordChange} from '../../src/storage';
 import {blankEntry,newVault,type VaultData} from '../../src/types';
@@ -29,6 +32,7 @@ window.addEventListener('parola-p017-lab-error',event=>{
 function Fixture(){
   const [vault,setVault]=useState<VaultData|null>(null),[uid,setUid]=useState<string|null>(null),[key,setKey]=useState<CryptoKey|null>(null),[salt,setSalt]=useState('');
   const [auto,setAuto]=useState(true);
+  const [frozen,setFrozen]=useState(false);
   const current=useRef<VaultData|null>(null),envelope=useRef<Awaited<ReturnType<typeof encryptVault>>|null>(null);
   async function replace(expected:VaultData,next:VaultData,owner:string){
     if(cloudUid()!==owner || !key || !envelope.current || !sameValue(current.current,expected))throw Error('CONFLICT');
@@ -107,7 +111,7 @@ function Fixture(){
       if(!connection.head){
         step='BACKUP_FILE';
         await waitFor(()=>!!document.querySelector('.external-backup-check input[type=file]'));
-        const encrypted=await encryptVault(current.current!,key,salt);
+        const encrypted=await encryptVault(backupData(current.current!,DEFAULT_PREFERENCES,true),key,salt);
         const transfer=new DataTransfer();
         transfer.items.add(new File([exportEncryptedBackup(encrypted)],'synthetic.parola',{type:'application/json'}));
         const input=document.querySelector('.external-backup-check input[type=file]') as HTMLInputElement;
@@ -141,6 +145,16 @@ function Fixture(){
         const restored=await restoreIncremental({uid,vaultId:marker.vaultId,master},h.root,r=>transport.fetch(r));
         return sameValue(restored.vault,current.current);});
       const old=await transport.fetchRevision((await transport.head())!.root.parents[0]);if(!old)throw Error();
+      step='FROZEN_STATUS';
+      const pauseResponse=await fetch('/p020-fixture-freeze',{method:'POST'});
+      if(!pauseResponse.ok || await cloudIncrementalStatus(uid)!=='frozen')throw Error('FROZEN_STATUS');
+      setFrozen(true);
+      await waitFor(()=>!!document.querySelector('[data-frozen-test]')?.textContent?.includes('eingefroren'));
+      let rejected=false;try{await incrementalLabConnection(uid);}catch{rejected=true;}
+      if(!rejected)throw Error('FROZEN_STATUS');
+      const resumeResponse=await fetch('/p020-fixture-resume',{method:'POST'});
+      if(!resumeResponse.ok || await cloudIncrementalStatus(uid)!=='active')throw Error('FROZEN_STATUS');
+      setFrozen(false);
       if(!await readLocalVault())throw Error();
       await disableNetwork(connection.db);click('Synthetisch ändern');
       await waitFor(()=>current.current?.entries[0].password==='offline changed');
@@ -151,8 +165,8 @@ function Fixture(){
     // Start the browser scenario once after the fixture is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[uid,key]);
-  return vault && key?<><IncrementalLabPanel visible uid={uid} vault={vault} autoAllowed={auto} wrappingKey={key} salt={salt}
-    onNotice={()=>{}} onConflict={()=>{}} getLocal={async()=>current.current!} replaceLocal={replace} rotateLocalPassword={rotateLocal}/>
+  return vault && key?<>{frozen&&<p data-frozen-test role="status"><FrozenCloudNotice/></p>}<IncrementalLabPanel visible uid={uid} vault={vault} autoAllowed={auto} wrappingKey={key} salt={salt}
+    onNotice={()=>{}} onConflict={()=>{}} getLocal={async()=>current.current!} getBackupLocal={async()=>backupData(current.current!,DEFAULT_PREFERENCES,true)} replaceLocal={replace} rotateLocalPassword={rotateLocal}/>
     <button onClick={()=>{const next=structuredClone(current.current!);next.entries[0].password=next.entries[0].password==='initial'?'changed':'offline changed';void replace(current.current!,next,uid!);}}>Synthetisch ändern</button></>:null;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);
