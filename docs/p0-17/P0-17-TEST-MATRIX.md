@@ -10,6 +10,7 @@
 | Löschabsicht, Tombstones, fehlende Segmente, Drei-Wege-Merge | Unit | Automatisiert |
 | Zwei unabhängige SDK-Clients, konkurrierende Passwörter, explizite Entscheidung und historische Wiederherstellung | `scripts/test-p017-callables.mjs` | Praktisch im Firebase-Emulator |
 | UID-Isolation, Freigabe, Schreibsperre alter Clients, Freeze, Epochenschutz | Firestore-Regeln und Callable-Emulator | Automatisiert |
+| Serverliste für synthetische Testkonten, falscher Zweck, Client-Schreibversuch, Kontolöschung ohne Fremddatenverlust | `scripts/test-p017-callables.mjs`, Functions-Unit-Tests | Automatisiert im isolierten Emulator |
 | Gerätebindung, signierte Aktivierung und Rotation, Gerätesperre | Auth-/Functions-Emulator und Browser-/Android-WebView-Labor | Automatisiert und praktisch im synthetischen Labor |
 | Manuelle Einzelsynchronisierung, automatischer Restabgleich, exakter Vergleich | Edge und Android-WebView mit Firebase-Emulatoren | Praktisch im synthetischen Labor |
 | Offline-Änderung, dauerhafte lokale Speicherung, WebView-/Browser-Neuladen, automatische Synchronisierung | SDK-Netzwerk deaktiviert, echter Seitenneustart in Edge und Android-WebView | Praktisch im synthetischen Labor; kein physischer Netz-/Stromausfall |

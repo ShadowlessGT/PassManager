@@ -156,6 +156,7 @@ service cloud.firestore {
     }
     // P0.17 is dormant until a server administrator grants the individual account.
     match /incrementalAccess/{uid} { allow read: if owner(uid); allow write: if false; }
+    match /incrementalQualificationAccounts/{uid} { allow read, write: if false; }
     match /vaults/{uid}/incrementalDevices/{deviceId} { allow read: if owner(uid); allow write: if false; }
     match /vaults/{uid}/incrementalHeads/{head} { allow read: if owner(uid); allow write: if false; }
     match /vaults/{uid}/incrementalCommits/{revision} { allow read: if owner(uid); allow write: if false; }

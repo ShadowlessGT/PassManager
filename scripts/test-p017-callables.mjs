@@ -17,7 +17,7 @@ const password='synthetic callable master only';
 const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:'custom',logLevel:'silent'});
 try {
   const users={};
-  for(const name of ['operator','owner','other','v37','v39','v40','multi'])users[name]=await authAdmin.createUser({email:name+'@example.test',password});
+  for(const name of ['operator','owner','other','v37','v39','v40','multi','delete-test'])users[name]=await authAdmin.createUser({email:name+'@example.test',password});
   await authAdmin.setCustomUserClaims(users.operator.uid,{parolaCloudMigrationAdmin:true});
   async function login(name,instance=name){
     const app=initializeApp({apiKey:'synthetic',projectId:project,appId:'synthetic'},instance);apps.push(app);
@@ -37,6 +37,12 @@ try {
   const grant=(who,data)=>httpsCallable(who.functions,'setIncrementalAccess')(data);
   const change={uid:owner.uid,state:'enabled',expectedRevision:0};
   await assert.rejects(grant(owner,change));await assert.rejects(grant(other,change));
+  await assert.rejects(grant(operator,change));
+  const qualificationDb=require('firebase-admin/firestore').getFirestore(admin);
+  await qualificationDb.doc('incrementalQualificationAccounts/'+owner.uid).set({approved:true,purpose:'wrong-purpose'});
+  await assert.rejects(grant(operator,change));
+  await qualificationDb.doc('incrementalQualificationAccounts/'+owner.uid).set({approved:true,purpose:'synthetic-cloud-qualification'});
+  await assert.rejects(setDoc(doc(owner.db,'incrementalQualificationAccounts',owner.uid),{approved:true}));
   assert.deepEqual((await grant(operator,change)).data,{state:'enabled',revision:1});
   await assert.rejects(grant(operator,change));
   const {createSyncKey,wrapSyncKey,wrapRotatedSyncKey,unwrapSyncKeyChain}=await vite.ssrLoadModule('/src/incrementalKeyring.ts');
@@ -162,6 +168,16 @@ try {
   await assert.rejects(sendSyncPlan(tb,merged,conflict.remote.root.revision,null,shared));
   await assert.rejects(httpsCallable(b.functions,'registerIncrementalDevice')({deviceId:'device-b',consent:true,
     publicKey:(await adminDb.doc('vaults/'+a.uid+'/incrementalDevices/device-b').get()).data().publicKey}));
+  const deleting=await login('delete-test');
+  await adminDb.doc('incrementalQualificationAccounts/'+deleting.uid).set({approved:true,purpose:'synthetic-cloud-qualification'});
+  await adminDb.doc('incrementalGcLocks/'+deleting.uid).set({token:'synthetic'});
+  await adminDb.doc('vaults/'+deleting.uid+'/incrementalDevices/device').set({state:'enabled'});
+  await httpsCallable(deleting.functions,'deleteOwnAccount')({confirm:'DELETE'});
+  assert.equal((await adminDb.doc('incrementalQualificationAccounts/'+deleting.uid).get()).exists,false);
+  assert.equal((await adminDb.doc('incrementalGcLocks/'+deleting.uid).get()).exists,false);
+  assert.equal((await adminDb.doc('vaults/'+deleting.uid+'/incrementalDevices/device').get()).exists,false);
+  assert.equal((await adminDb.doc('incrementalQualificationAccounts/'+owner.uid).get()).exists,true);
+  await assert.rejects(authAdmin.getUser(deleting.uid));
   assert.deepEqual((await grant(operator,{...change,state:'frozen',expectedRevision:1})).data,{state:'frozen',revision:2});
   await assert.rejects(transport.activate(plan.snapshot.root,null,null));
   console.log('P017_AUTH_CALLABLE_EMULATOR_OK');

@@ -1,0 +1,771 @@
+{
+  "currency": "USD",
+  "rates": {
+    "read": 3.9e-7,
+    "write": 0.00000117,
+    "delete": 1.3e-7,
+    "storage": 0.117,
+    "egress": 0.11,
+    "cpu": 0.000024,
+    "ram": 0.0000025,
+    "request": 4.0000000000000003e-7
+  },
+  "assumptions": {
+    "monthsOfHistory": 6,
+    "legacyGenerations": 10,
+    "retryFraction": 0.05,
+    "indexOverhead": 0.15,
+    "cpuSecondsPerCall": 0.5,
+    "ramGiB": 0.25,
+    "gcPageSeconds": 2,
+    "rotationsPerYear": 1,
+    "receivers": 1
+  },
+  "scope": "Monthly steady-state scenario; no free quota. Estimates, not billing measurements. One writer and one receiver; password edits; six months of V41 history; 10 V40 generations. Initial migration and exceptional orphan re-verification excluded.",
+  "scenarios": [
+    {
+      "entries": 100,
+      "editsPerDay": 2,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 44100,
+          "writes": 24000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 0.03973,
+          "egressGiB": 0.21764,
+          "firestoreUsd": 0.04993,
+          "networkUsd": 0.02394,
+          "functionsUsd": 0,
+          "totalUsd": 0.0739
+        },
+        "v41": {
+          "reads": 274313,
+          "writes": 31134,
+          "deletes": 0,
+          "calls": 7254,
+          "storageGiB": 0.26605,
+          "egressGiB": 0.03941,
+          "firestoreUsd": 0.17454,
+          "networkUsd": 0.00434,
+          "functionsUsd": 0.12669,
+          "totalUsd": 0.3056
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 2,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 441000,
+          "writes": 240000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 0.39728,
+          "egressGiB": 2.17643,
+          "firestoreUsd": 0.49927,
+          "networkUsd": 0.23941,
+          "functionsUsd": 0,
+          "totalUsd": 0.7387
+        },
+        "v41": {
+          "reads": 2743125,
+          "writes": 311334,
+          "deletes": 0,
+          "calls": 72538,
+          "storageGiB": 2.66047,
+          "egressGiB": 0.39414,
+          "firestoreUsd": 1.74535,
+          "networkUsd": 0.04336,
+          "functionsUsd": 1.26689,
+          "totalUsd": 3.0556
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 2,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 4410000,
+          "writes": 2400000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 3.97285,
+          "egressGiB": 21.76428,
+          "firestoreUsd": 4.99272,
+          "networkUsd": 2.39407,
+          "functionsUsd": 0,
+          "totalUsd": 7.3868
+        },
+        "v41": {
+          "reads": 27431250,
+          "writes": 3113334,
+          "deletes": 0,
+          "calls": 725376,
+          "storageGiB": 26.60469,
+          "egressGiB": 3.9414,
+          "firestoreUsd": 17.45354,
+          "networkUsd": 0.43355,
+          "functionsUsd": 12.66884,
+          "totalUsd": 30.5559
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 2,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 44100000,
+          "writes": 24000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 39.72845,
+          "egressGiB": 217.64282,
+          "firestoreUsd": 49.92723,
+          "networkUsd": 23.94071,
+          "functionsUsd": 0,
+          "totalUsd": 73.8679
+        },
+        "v41": {
+          "reads": 274312500,
+          "writes": 31133334,
+          "deletes": 0,
+          "calls": 7253751,
+          "storageGiB": 266.04691,
+          "egressGiB": 39.41395,
+          "firestoreUsd": 174.53536,
+          "networkUsd": 4.33553,
+          "functionsUsd": 126.68831,
+          "totalUsd": 305.5592
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 20,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 441000,
+          "writes": 240000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 0.03973,
+          "egressGiB": 2.17643,
+          "firestoreUsd": 0.45744,
+          "networkUsd": 0.23941,
+          "functionsUsd": 0,
+          "totalUsd": 0.6968
+        },
+        "v41": {
+          "reads": 2557433,
+          "writes": 301134,
+          "deletes": 0,
+          "calls": 68994,
+          "storageGiB": 2.54278,
+          "egressGiB": 0.38587,
+          "firestoreUsd": 1.64723,
+          "networkUsd": 0.04245,
+          "functionsUsd": 1.14796,
+          "totalUsd": 2.8376
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 20,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 4410000,
+          "writes": 2400000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 0.39728,
+          "egressGiB": 21.76428,
+          "firestoreUsd": 4.57438,
+          "networkUsd": 2.39407,
+          "functionsUsd": 0,
+          "totalUsd": 6.9685
+        },
+        "v41": {
+          "reads": 25574325,
+          "writes": 3011334,
+          "deletes": 0,
+          "calls": 689938,
+          "storageGiB": 25.42785,
+          "egressGiB": 3.85874,
+          "firestoreUsd": 16.47231,
+          "networkUsd": 0.42446,
+          "functionsUsd": 11.47959,
+          "totalUsd": 28.3764
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 20,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 44100000,
+          "writes": 24000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 3.97285,
+          "egressGiB": 217.64282,
+          "firestoreUsd": 45.74382,
+          "networkUsd": 23.94071,
+          "functionsUsd": 0,
+          "totalUsd": 69.6845
+        },
+        "v41": {
+          "reads": 255743250,
+          "writes": 30113334,
+          "deletes": 0,
+          "calls": 6899376,
+          "storageGiB": 254.27847,
+          "egressGiB": 38.58741,
+          "firestoreUsd": 164.72305,
+          "networkUsd": 4.24461,
+          "functionsUsd": 114.79582,
+          "totalUsd": 283.7635
+        }
+      }
+    },
+    {
+      "entries": 100,
+      "editsPerDay": 20,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 441000000,
+          "writes": 240000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 39.72845,
+          "egressGiB": 2176.42821,
+          "firestoreUsd": 457.43823,
+          "networkUsd": 239.4071,
+          "functionsUsd": 0,
+          "totalUsd": 696.8453
+        },
+        "v41": {
+          "reads": 2557432500,
+          "writes": 301133334,
+          "deletes": 0,
+          "calls": 68993751,
+          "storageGiB": 2542.78471,
+          "egressGiB": 385.87405,
+          "firestoreUsd": 1647.23049,
+          "networkUsd": 42.44615,
+          "functionsUsd": 1147.95806,
+          "totalUsd": 2837.6347
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 2,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 636300,
+          "writes": 306000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 15.17311,
+          "egressGiB": 83.12225,
+          "firestoreUsd": 2.38143,
+          "networkUsd": 9.14345,
+          "functionsUsd": 0,
+          "totalUsd": 11.5249
+        },
+        "v41": {
+          "reads": 346623,
+          "writes": 35150,
+          "deletes": 0,
+          "calls": 7464,
+          "storageGiB": 2.08263,
+          "egressGiB": 0.17879,
+          "firestoreUsd": 0.41998,
+          "networkUsd": 0.01967,
+          "functionsUsd": 0.13921,
+          "totalUsd": 0.5789
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 2,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 6363000,
+          "writes": 3060000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 151.73109,
+          "egressGiB": 831.22249,
+          "firestoreUsd": 23.81431,
+          "networkUsd": 91.43447,
+          "functionsUsd": 0,
+          "totalUsd": 115.2488
+        },
+        "v41": {
+          "reads": 3466225,
+          "writes": 351500,
+          "deletes": 0,
+          "calls": 74638,
+          "storageGiB": 20.82628,
+          "egressGiB": 1.78791,
+          "firestoreUsd": 4.19976,
+          "networkUsd": 0.19667,
+          "functionsUsd": 1.39209,
+          "totalUsd": 5.7885
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 2,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 63630000,
+          "writes": 30600000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 1517.3109,
+          "egressGiB": 8312.22491,
+          "firestoreUsd": 238.14307,
+          "networkUsd": 914.34474,
+          "functionsUsd": 0,
+          "totalUsd": 1152.4878
+        },
+        "v41": {
+          "reads": 34662250,
+          "writes": 3515000,
+          "deletes": 0,
+          "calls": 746376,
+          "storageGiB": 208.26281,
+          "egressGiB": 17.87906,
+          "firestoreUsd": 41.99758,
+          "networkUsd": 1.9667,
+          "functionsUsd": 13.9208,
+          "totalUsd": 57.8851
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 2,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 636300000,
+          "writes": 306000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 15173.10897,
+          "egressGiB": 83122.24913,
+          "firestoreUsd": 2381.43075,
+          "networkUsd": 9143.4474,
+          "functionsUsd": 0,
+          "totalUsd": 11524.8782
+        },
+        "v41": {
+          "reads": 346622500,
+          "writes": 35150000,
+          "deletes": 0,
+          "calls": 7463751,
+          "storageGiB": 2082.62814,
+          "egressGiB": 178.79055,
+          "firestoreUsd": 419.97577,
+          "networkUsd": 19.66696,
+          "functionsUsd": 139.20793,
+          "totalUsd": 578.8507
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 20,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 6363000,
+          "writes": 3060000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 15.17311,
+          "egressGiB": 831.22249,
+          "firestoreUsd": 7.83702,
+          "networkUsd": 91.43447,
+          "functionsUsd": 0,
+          "totalUsd": 99.2715
+        },
+        "v41": {
+          "reads": 2630058,
+          "writes": 305150,
+          "deletes": 0,
+          "calls": 69309,
+          "storageGiB": 5.65441,
+          "egressGiB": 0.72232,
+          "firestoreUsd": 2.04431,
+          "networkUsd": 0.07946,
+          "functionsUsd": 1.16674,
+          "totalUsd": 3.2905
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 20,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 63630000,
+          "writes": 30600000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 151.73109,
+          "egressGiB": 8312.22491,
+          "firestoreUsd": 78.37024,
+          "networkUsd": 914.34474,
+          "functionsUsd": 0,
+          "totalUsd": 992.715
+        },
+        "v41": {
+          "reads": 26300575,
+          "writes": 3051500,
+          "deletes": 0,
+          "calls": 693088,
+          "storageGiB": 56.5441,
+          "egressGiB": 7.22323,
+          "firestoreUsd": 20.44314,
+          "networkUsd": 0.79455,
+          "functionsUsd": 11.66738,
+          "totalUsd": 32.9051
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 20,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 636300000,
+          "writes": 306000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 1517.3109,
+          "egressGiB": 83122.24913,
+          "firestoreUsd": 783.70237,
+          "networkUsd": 9143.4474,
+          "functionsUsd": 0,
+          "totalUsd": 9927.1498
+        },
+        "v41": {
+          "reads": 263005750,
+          "writes": 30515000,
+          "deletes": 0,
+          "calls": 6930876,
+          "storageGiB": 565.44102,
+          "egressGiB": 72.23226,
+          "firestoreUsd": 204.43139,
+          "networkUsd": 7.94555,
+          "functionsUsd": 116.67376,
+          "totalUsd": 329.0507
+        }
+      }
+    },
+    {
+      "entries": 500,
+      "editsPerDay": 20,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 6363000000,
+          "writes": 3060000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 15173.10897,
+          "egressGiB": 831222.49134,
+          "firestoreUsd": 7837.02375,
+          "networkUsd": 91434.47405,
+          "functionsUsd": 0,
+          "totalUsd": 99271.4978
+        },
+        "v41": {
+          "reads": 2630057500,
+          "writes": 305150000,
+          "deletes": 0,
+          "calls": 69308751,
+          "storageGiB": 5654.41022,
+          "egressGiB": 722.32261,
+          "firestoreUsd": 2044.31392,
+          "networkUsd": 79.45549,
+          "functionsUsd": 1166.7375,
+          "totalUsd": 3290.5069
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 2,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 1820700,
+          "writes": 870000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 45.32024,
+          "egressGiB": 248.27608,
+          "firestoreUsd": 7.03044,
+          "networkUsd": 27.31037,
+          "functionsUsd": 0,
+          "totalUsd": 34.3408
+        },
+        "v41": {
+          "reads": 446618,
+          "writes": 40684,
+          "deletes": 0,
+          "calls": 7884,
+          "storageGiB": 5.56452,
+          "egressGiB": 0.43735,
+          "firestoreUsd": 0.87283,
+          "networkUsd": 0.04811,
+          "functionsUsd": 0.16425,
+          "totalUsd": 1.0852
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 2,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 18207000,
+          "writes": 8700000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 453.20237,
+          "egressGiB": 2482.76081,
+          "firestoreUsd": 70.30441,
+          "networkUsd": 273.10369,
+          "functionsUsd": 0,
+          "totalUsd": 343.4081
+        },
+        "v41": {
+          "reads": 4466175,
+          "writes": 406834,
+          "deletes": 0,
+          "calls": 78838,
+          "storageGiB": 55.64524,
+          "egressGiB": 4.37353,
+          "firestoreUsd": 8.7283,
+          "networkUsd": 0.48109,
+          "functionsUsd": 1.64248,
+          "totalUsd": 10.8519
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 2,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 182070000,
+          "writes": 87000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 4532.0237,
+          "egressGiB": 24827.60807,
+          "firestoreUsd": 703.04407,
+          "networkUsd": 2731.03689,
+          "functionsUsd": 0,
+          "totalUsd": 3434.081
+        },
+        "v41": {
+          "reads": 44661750,
+          "writes": 4068334,
+          "deletes": 0,
+          "calls": 788376,
+          "storageGiB": 556.45245,
+          "egressGiB": 43.73533,
+          "firestoreUsd": 87.28297,
+          "networkUsd": 4.81089,
+          "functionsUsd": 16.42473,
+          "totalUsd": 108.5186
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 2,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 1820700000,
+          "writes": 870000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 45320.23696,
+          "egressGiB": 248276.08075,
+          "firestoreUsd": 7030.44072,
+          "networkUsd": 27310.36888,
+          "functionsUsd": 0,
+          "totalUsd": 34340.8096
+        },
+        "v41": {
+          "reads": 446617500,
+          "writes": 40683334,
+          "deletes": 0,
+          "calls": 7883751,
+          "storageGiB": 5564.5245,
+          "egressGiB": 437.35326,
+          "firestoreUsd": 872.82969,
+          "networkUsd": 48.10886,
+          "functionsUsd": 164.24718,
+          "totalUsd": 1085.1857
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 20,
+      "users": 100,
+      "models": {
+        "v40": {
+          "reads": 18207000,
+          "writes": 8700000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 45.32024,
+          "egressGiB": 2482.76081,
+          "firestoreUsd": 22.5822,
+          "networkUsd": 273.10369,
+          "functionsUsd": 0,
+          "totalUsd": 295.6859
+        },
+        "v41": {
+          "reads": 2729738,
+          "writes": 310684,
+          "deletes": 0,
+          "calls": 69624,
+          "storageGiB": 10.67565,
+          "egressGiB": 1.21513,
+          "firestoreUsd": 2.67715,
+          "networkUsd": 0.13366,
+          "functionsUsd": 1.18552,
+          "totalUsd": 3.9963
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 20,
+      "users": 1000,
+      "models": {
+        "v40": {
+          "reads": 182070000,
+          "writes": 87000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 453.20237,
+          "egressGiB": 24827.60807,
+          "firestoreUsd": 225.82198,
+          "networkUsd": 2731.03689,
+          "functionsUsd": 0,
+          "totalUsd": 2956.8589
+        },
+        "v41": {
+          "reads": 27297375,
+          "writes": 3106834,
+          "deletes": 0,
+          "calls": 696238,
+          "storageGiB": 106.75646,
+          "egressGiB": 12.15133,
+          "firestoreUsd": 26.77148,
+          "networkUsd": 1.33665,
+          "functionsUsd": 11.85518,
+          "totalUsd": 39.9633
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 20,
+      "users": 10000,
+      "models": {
+        "v40": {
+          "reads": 1820700000,
+          "writes": 870000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 4532.0237,
+          "egressGiB": 248276.08075,
+          "firestoreUsd": 2258.21977,
+          "networkUsd": 27310.36888,
+          "functionsUsd": 0,
+          "totalUsd": 29568.5887
+        },
+        "v41": {
+          "reads": 272973750,
+          "writes": 31068334,
+          "deletes": 0,
+          "calls": 6962376,
+          "storageGiB": 1067.56464,
+          "egressGiB": 121.51327,
+          "firestoreUsd": 267.71478,
+          "networkUsd": 13.36646,
+          "functionsUsd": 118.5517,
+          "totalUsd": 399.6329
+        }
+      }
+    },
+    {
+      "entries": 1000,
+      "editsPerDay": 20,
+      "users": 100000,
+      "models": {
+        "v40": {
+          "reads": 18207000000,
+          "writes": 8700000000,
+          "deletes": 0,
+          "calls": 0,
+          "storageGiB": 45320.23696,
+          "egressGiB": 2482760.8075,
+          "firestoreUsd": 22582.19772,
+          "networkUsd": 273103.68882,
+          "functionsUsd": 0,
+          "totalUsd": 295685.8865
+        },
+        "v41": {
+          "reads": 2729737500,
+          "writes": 310683334,
+          "deletes": 0,
+          "calls": 69623750,
+          "storageGiB": 10675.64644,
+          "egressGiB": 1215.13268,
+          "firestoreUsd": 2677.14776,
+          "networkUsd": 133.6646,
+          "functionsUsd": 1185.51692,
+          "totalUsd": 3996.3293
+        }
+      }
+    }
+  ]
+}

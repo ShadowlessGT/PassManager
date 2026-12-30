@@ -72,6 +72,11 @@ exports.setIncrementalAccess=onCall({region:'europe-west3',maxInstances:2},async
   try {return await store.runTransaction(async tx=>{
     const ref=store.doc('incrementalAccess/'+uid),old=await tx.get(ref),revision=old.exists?old.data().revision:0;
     if(revision!==expectedRevision)throw Error('CONFLICT');
+    if(state==='enabled') {
+      const approval=await tx.get(store.doc('incrementalQualificationAccounts/'+uid));
+      if(!approval.exists || approval.data().approved!==true || approval.data().purpose!=='synthetic-cloud-qualification')
+        throw Error('TEST_ACCOUNT_REQUIRED');
+    }
     const next={state,revision:revision+1,gcEpoch:old.exists?(old.data().gcEpoch??0):0,actor,updatedAt:FieldValue.serverTimestamp()};
     tx.set(ref,next);tx.create(ref.collection('audit').doc(),next);return {state,revision:revision+1};
   });}catch {throw new HttpsError('failed-precondition','Access change not confirmed.');}

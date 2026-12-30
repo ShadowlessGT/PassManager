@@ -28,7 +28,8 @@ test('delete current account removes vault, licence and spent codes before authe
   const { actions, db, auth } = mock();
   assert.deepEqual(await removeOwnAccount('tester', db, auth), { deleted: true });
   assert.deepEqual(actions, [
-    'delete:incrementalAccess/tester', 'delete:vaults/tester', 'delete:cloudFormatAccess/tester', 'delete:accessEntitlements/tester',
+    'delete:incrementalAccess/tester', 'delete:incrementalQualificationAccounts/tester', 'delete:incrementalGcLocks/tester',
+    'delete:vaults/tester', 'delete:cloudFormatAccess/tester', 'delete:accessEntitlements/tester',
     'delete:redemptionAttempts/tester', 'delete:playTokensByUser/tester', 'update:createdBy',
     'remove-spent:redeemedBy', 'auth:tester'
   ]);
@@ -52,5 +53,8 @@ test('generation cleanup precedes parent deletion', async () => {
   assert.equal(actions[0],'delete:generation');
   assert.equal(actions[1],'delete:incrementalAccess/tester');
   assert.equal(actions[2],'delete:generation');
-  assert.equal(actions[3],'delete:vaults/tester');
+  assert.equal(actions[3],'delete:incrementalQualificationAccounts/tester');
+  assert.equal(actions[4],'delete:incrementalGcLocks/tester');
+  assert.equal(actions[5],'delete:generation');
+  assert.equal(actions[6],'delete:vaults/tester');
 });

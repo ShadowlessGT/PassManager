@@ -11,3 +11,5 @@ Angreifer können Cloud-Dokumente ersetzen oder vertauschen, alte Stände anbiet
 ## Nachweise und Grenzen
 
 Die Testmatrix und reproduzierbaren Emulator- und Benchmark-Skripte liegen daneben. Die interne Prüfung ist keine unabhängige Sicherheitsabnahme. Besonders zu prüfen sind die Schlüsselrotation, Replay nach Verlust lokalen Zustands, Ressourcenerschöpfung, die Geräteautorisierung und die sichere Bereinigung historischer Objekte. Vor produktiver Nutzung ist eine externe Prüfung erforderlich.
+
+Die serverseitige Liste `incrementalQualificationAccounts` begrenzt neue Kontofreigaben auf ausdrücklich markierte synthetische Testkonten. Die Prüfung erfolgt beim administrativen Aktivieren. Bestehende Freigaben werden durch Entfernen eines Listeneintrags nicht automatisch eingefroren. Die [Rolloutplanung](P0-17-CLOUD-ROLLOUT.md) beschreibt die Reihenfolge. Der Prüfer soll diesen Ablauf und direkte Objektanlagen untersuchen.

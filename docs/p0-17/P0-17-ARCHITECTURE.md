@@ -12,4 +12,4 @@ Gewählt ist eine hybride Architektur aus unveränderlichen verschlüsselten Obj
 
 32 deterministische Manifestseiten begrenzen die bei Einzeländerungen erneut übertragenen Metadaten. Ein Head-Wechsel erfolgt per serverseitiger Transaktion. Die letzte bestätigte Wurzel bleibt erhalten. Das Format wird erst nach expliziter Freigabe und Prüfung des Ausgangsstands aktiviert. Die Infrastruktur bleibt lokal vorbereitet.
 
-Kosten für Initialisierung und viele kleine Dokumente sind höher. Der aktuelle Entwurf verzichtet auf automatische Objektlöschung. Langfristiger Speicherbedarf und Synchronisierung bei großen Revisionsketten benötigen weitere Arbeit.
+Kosten für Initialisierung und viele kleine Dokumente sind höher. Die automatische Bereinigung entfernt ausschließlich sicher eingegrenzte alte Waisen. Bestätigte Historie bleibt erhalten. Die Grenzen sind in `P0-17-GC-RETENTION.md` dokumentiert.

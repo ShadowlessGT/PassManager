@@ -6,4 +6,4 @@ Nach dem ersten P0.17-Head sperren Regeln P0.16- und Legacy-Schreibpfade. Wartun
 
 Firebase kann Inhalt und kryptografische Integrität ohne Schlüssel nicht validieren. Der Client prüft diese lokal. Serverseitige Mengen- und Ratenbegrenzung für direkte Objektanlagen, Geräteattestierung und unabhängiges Regel-Audit fehlen. Keine Regeln oder Functions wurden bereitgestellt.
 
-Für eine spätere Freigabe wären die neuen Regeln, die Ausnahme für `incrementalObjects.ciphertext` in den Indexdefinitionen und die Functions `activateIncrementalSync`, `rotateIncrementalWrappingKey`, `setIncrementalAccess` und `getIncrementalLegacyArchive` bereitzustellen. Bestehende Regeln und Indizes müssen zusammengeführt und zunächst separat qualifiziert werden. Das aktuelle Client-Labor ist produktiv gesperrt.
+Die produktive Basis wurde am 30.12.2026 ausschließlich lesend geprüft. Die erforderlichen Änderungen und Freigabeschritte stehen in [Cloud-Rollout](P0-17-CLOUD-ROLLOUT.md). Der V41-Kandidat benötigt eine explizite Build-Freigabe, serverseitige Kontofreigabe und lokale Zustimmung.
