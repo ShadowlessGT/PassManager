@@ -20,6 +20,7 @@
 
         <activity
             android:name=".RecoveryGateActivity"
+            android:theme="@style/AppTheme.RecoveryGate"
             android:exported="true">
 
             <intent-filter>

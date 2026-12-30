@@ -10,19 +10,20 @@ import {createSyncKey,wrapSyncKey,wrapRotatedSyncKey,unwrapSyncKeyChain,type Syn
 import {newSalt} from './crypto';
 import {validateNewMasterPassword} from './masterPassword';
 import {incrementalTransport,stageSyncKey,type IncrementalTransport,type SyncProgress} from './incrementalTransport';
-import {ExternalBackupCheck,backupMatches} from './ExternalBackupCheck';
+import {ExternalBackupCheck,backupMatches,equalBackupValue} from './ExternalBackupCheck';
 import {SettingInfo} from './SettingInfo';
 import {currentLanguage} from './i18n';
 import {loadSyncState,saveSyncState,runIncrementalSync,resolveIncrementalSync,syncSingleEntry,type SyncPersistence} from './incrementalSync';
 import {planIncremental,restoreIncremental,type SyncIdentity} from './incrementalVault';
 import {sameValue} from './incrementalMerge';
 import {projectSyncImages,mergeSyncImages,DEFAULT_IMAGE_SYNC,type ImageSyncPolicy} from './imageSync';
-import {labMarker,saveLabMarker,labDeviceId} from './incrementalLab';
+import {labMarker,saveLabMarker,labDeviceId,pendingLabMarker,savePendingLabMarker,clearPendingLabMarker} from './incrementalLab';
 import {readLocalVault,readPendingCloud,readIncrementalRemovals} from './storage';
 import type {VaultData} from './types';
 import type {VaultConflict} from './incrementalReconcile';
 import {cloudNetworkAllowed,wifiOnlyEnabled} from './cloudNetwork';
 import {backupText} from './backupText';
+import {safeSyncDiagnostic,type SyncDiagnosticStep} from './syncDiagnostics';
 
 type Checkpoint={root:Parameters<typeof restoreIncremental>[1];sequence:number;createdAt:number};
 type LegacyArchive={chunkHead?:string|null;envelope?:EncryptedEnvelope|null};
@@ -37,12 +38,13 @@ type Props={visible:boolean;uid:string|null;vault:VaultData;autoAllowed:boolean;
   syncPreferencesVersion?:unknown;
   replaceLocal:(expected:VaultData,next:VaultData,uid:string)=>Promise<void>;wrappingKey:CryptoKey;salt:string;
   rotateLocalPassword?:(previous:string,next:string,salt:string)=>Promise<void>;
-  onNotice:(message:string)=>void;onConflict:()=>void;onConnected?:()=>void;onExportBackup?:()=>Promise<boolean|undefined>};
+  onNotice:(message:string)=>void;onConflict:()=>void;onConnected?:()=>void;onDisconnected?:()=>void;onExportBackup?:()=>Promise<boolean|undefined>};
 
 /** Explicit account-level connection and recovery for encrypted synchronization. */
 export default function IncrementalLabPanel(props:Props) {
   const latest=useRef(props);latest.current=props;
   const busyRef=useRef(false),sessionRef=useRef<Session|null>(null);
+  const diagnosticStep=useRef<SyncDiagnosticStep>('operation');
   const [session,setSession]=useState<Session|null>(null),[needsCloudPassword,setNeedsCloudPassword]=useState(false);
   const [authorized,setAuthorized]=useState(false);
   const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
@@ -92,7 +94,20 @@ export default function IncrementalLabPanel(props:Props) {
     if(cloudUid()!==uid)throw Error('ACCOUNT_CHANGED');
     return result.docs.map(d=>({root:d.data().root,sequence:d.data().sequence,createdAt:d.data().createdAt?.toMillis?.()??0} as Checkpoint));
   };
-  const changeSession=(s:Session|null)=>{sessionRef.current=s;setSession(s);};
+  const changeSession=(s:Session|null)=>{
+    sessionRef.current=s;setSession(s);
+    if(!s)latest.current.onDisconnected?.();
+  };
+  const confirmSession=async(s:Session)=>{
+    const uid=s.identity.uid,head=await s.transport.head(),saved=await s.p.read();
+    if(cloudUid()!==uid || !head || !saved?.state.base || saved.state.pending ||
+      head.root.revision!==saved.state.base.root.revision || head.sequence!==saved.state.sequence)
+      throw Error('SYNC_CONFIRMATION_FAILED');
+    // A marker is a consequence of a verified commit, never evidence of one.
+    saveLabMarker(uid,{vaultId:s.identity.vaultId,keyId:head.keyId});
+    clearPendingLabMarker(uid);
+    changeSession(s);latest.current.onConnected?.();
+  };
   const persistence=(identity:SyncIdentity,uid:string):SyncPersistence=>({
     read:()=>loadSyncState(identity),write:(s,r)=>saveSyncState(identity,s,r),
     local:async()=>projectSyncImages(await latest.current.getLocal(),(await loadSyncState(identity))?.state.base?.vault??null,
@@ -122,30 +137,11 @@ export default function IncrementalLabPanel(props:Props) {
   useEffect(()=>{changeSession(null);setConflict(null);setChoices({});setHistory([]);setRecovery([]);setLegacy([]);setLegacyId('');setLegacyPassword('');setCloudPassword('');setNeedsCloudPassword(false);setVerifiedBackup(null);setProgress(null);setStatus('');},[props.uid]);
   const execute=async(fn:()=>Promise<void>)=>{
     if(busyRef.current)return false;
-    busyRef.current=true;setBusy(true);setProgress(null);
+    busyRef.current=true;setBusy(true);setProgress(null);diagnosticStep.current='operation';
     try{await fn();return true;}catch(error){
-      const code=error instanceof Error?error.message:'';
-      if(import.meta.env.DEV && incrementalLabEnabled) {
-        const raw=(error as {code?:unknown})?.code;
-        const known=['permission-denied','unavailable','failed-precondition','unauthenticated','internal','deadline-exceeded',
-          'SYNC_LOCAL_CONFLICT','SYNC_HEAD_INVALID','SYNC_CONFIRMATION_FAILED','SYNC_PENDING_REQUIRED','SYNC_CONFLICT_REQUIRED'];
-        const safe=typeof raw==='string'?raw.split('/').pop():code;
-        if(code.startsWith('SYNC_') && /^[A-Z_]{1,60}$/.test(code))known.push(code);
-        window.dispatchEvent(new CustomEvent('parola-p017-lab-error',{detail:known.includes(safe??'')?safe:'other'}));
-      }
-      const messages:Record<string,string>={BASELINE_DIFFERENT:'Cloud-Sicherung und lokaler Tresor unterscheiden sich. Migration gestoppt.',
-        LEGACY_OUTBOX_PENDING:'Eine bisherige Cloud-Sicherung steht noch aus. Diese vor der Migration separat prüfen.',
-        SYNC_ACCESS_REQUIRED:'Synchronisierung ist derzeit gesperrt oder das Konto wurde gewechselt.',
-        SYNC_IMAGE_CONFLICT:'Lokale Originalbilder wären betroffen. Bitte Bildstände und Sicherungen prüfen, bevor du fortfährst.',
-        JOIN_REQUIRES_MATCHING_VAULT:'Der lokale Tresor muss für den Beitritt vollständig mit dem Cloud-Stand übereinstimmen.',
-        SYNC_LOCAL_CHANGED:'Der lokale Stand wurde während des Vorgangs geändert.',SYNC_REMOTE_CHANGED:'Der Cloud-Stand wurde inzwischen geändert.',
-        SYNC_CONFLICT_REQUIRED:'Ein Konflikt muss zuerst aufgelöst werden.',ACCOUNT_CHANGED:'Das angemeldete Konto wurde gewechselt.',
-        SYNC_HEAD_INVALID:'Cloud-Schlüssel wurde geändert. Bitte mit dem neuen Cloud-Master-Passwort verbinden.',
-        ROTATION_CONFIRM_UNKNOWN:'Schlüsselwechsel nicht eindeutig bestätigt. Bitte erneut verbinden und bei Bedarf das neue Cloud-Passwort eingeben.',
-        DEVICE_ENROLL:'Gerät nicht freigegeben. Bitte beim Cloud-Konto erneut anmelden und den Beitritt bestätigen.',
-        LOCAL_ROTATION_PENDING:'Cloud-Schlüssel gewechselt. Lokaler Passwortwechsel ausstehend. Bitte mit dem neuen Cloud-Passwort verbinden.'};
-      if(code==='SYNC_HEAD_INVALID')changeSession(null);
-      setProgress(null);setStatus(messages[code]??(code==='EXTERNAL_BACKUP_REQUIRED'?'Bitte eine aktuelle externe Sicherung lokal prüfen.':'Synchronisierung nicht bestätigt. Lokale Daten und vorhandene Sicherungen bleiben erhalten.'));return false;
+      const diagnostic=safeSyncDiagnostic(error,diagnosticStep.current);
+      if(diagnostic.code==='SYNC_HEAD_INVALID')changeSession(null);
+      setProgress(null);setStatus(diagnostic.message+' ['+diagnostic.step+' / '+diagnostic.code+']');return false;
     }
     finally{busyRef.current=false;setBusy(false);}
   };
@@ -179,10 +175,12 @@ export default function IncrementalLabPanel(props:Props) {
       if(wrapped.wrappingSalt!==props.salt){if(!cancelled)setStatus('Zum Verbinden ist das Cloud-Master-Passwort erforderlich.');return;}
       const keys=await loadChain(connection.db,wrapped,props.wrappingKey,uid,marker.vaultId,marker.keyId);
       const identity={uid,vaultId:marker.vaultId,...keys};
-      if(!await loadSyncState(identity) || cancelled || cloudUid()!==uid)return;
+      const saved=await loadSyncState(identity);
+      if(!saved?.state.base || saved.state.pending || !connection.head || cancelled || cloudUid()!==uid ||
+        (connection.head as {root?:{revision:string}}).root?.revision!==saved.state.base.root.revision)return;
       const transport=incrementalTransport(connection.db,connection.functions,uid,marker.vaultId,labDeviceId(),marker.keyId,cloudUid);
       const p=persistence(identity,uid);
-      if(!cancelled)changeSession({identity,transport,p,history:historyReader(connection.db,uid),...legacyAccess(connection,uid)});
+      if(!cancelled)await confirmSession({identity,transport,p,history:historyReader(connection.db,uid),...legacyAccess(connection,uid)});
     })().catch(error=>{if(!cancelled){
       if(import.meta.env.DEV && incrementalLabEnabled){const code=error instanceof Error?error.message:'';
         const safe=['SYNC_STATE_KEY_REQUIRED','SYNC_CONTEXT_MISMATCH','SYNC_KEY_CONTEXT','SYNC_KEY_CHAIN','SYNC_KEY_MISSING'].includes(code)?code:'HYDRATE_ERROR';
@@ -197,26 +195,32 @@ export default function IncrementalLabPanel(props:Props) {
   },[props.uid,props.wrappingKey,props.salt]);
   const connect=()=>execute(async()=>{
     const uid=latest.current.uid;if(!uid)throw Error('CONSENT_REQUIRED');
+    diagnosticStep.current='connection';
     const connection=await incrementalLabConnection(uid),local=await readLocalVault();
     if(!local)throw Error('LOCAL_MISSING');
     if(!verifiedBackup || !backupMatches(verifiedBackup,await latest.current.getBackupLocal()))throw Error('EXTERNAL_BACKUP_REQUIRED');
     const localWrapping=props.wrappingKey;
     await decryptVault(local,localWrapping);
-    let marker=labMarker(uid);
+    diagnosticStep.current='marker';
+    let marker=labMarker(uid)??pendingLabMarker(uid);
     const remoteHead=connection.head as {vaultId:string;keyId:string;root:Parameters<typeof restoreIncremental>[1];sequence:number}|null;
     let baselineToken:string|null=null;
     if(!remoteHead) {
+      diagnosticStep.current='legacy';
       if(await readPendingCloud(uid))throw Error('LEGACY_OUTBOX_PENDING');
       const baseline=await cloudDownload(uid);
       if(baseline) {
         if(baseline.salt!==local.salt && !cloudPassword){setNeedsCloudPassword(true);throw Error('CLOUD_PASSWORD_REQUIRED');}
         const old=await decryptVault(baseline,baseline.salt===local.salt?localWrapping:await deriveVaultKey(cloudPassword,baseline.salt)),current=await latest.current.getLocal();
-        if(old.backupWithoutImages || !sameValue(old.entries,current.entries) || !sameValue(old.categories??[],current.categories??[]))throw Error('BASELINE_DIFFERENT');
+        if(old.backupWithoutImages || !equalBackupValue(old.entries,current.entries) || !equalBackupValue(old.categories??[],current.categories??[]))throw Error('BASELINE_DIFFERENT');
+        const projected=await projectSyncImages(current,null,latest.current.imagePolicy??DEFAULT_IMAGE_SYNC);
+        if(!equalBackupValue(projected.entries.map(e=>e.images),old.entries.map(e=>e.images)))throw Error('SYNC_LEGACY_IMAGES_REQUIRED');
         baselineToken=`${baseline.nonce}:${baseline.updatedAt}`;
       }
     }
     if(remoteHead)marker={vaultId:remoteHead.vaultId,keyId:remoteHead.keyId};
     const vaultId=marker?.vaultId??crypto.randomUUID(),keyId=marker?.keyId??crypto.randomUUID();
+    diagnosticStep.current='key';
     let keys:{master:CryptoKey;previousMasters:CryptoKey[]};
     if(marker) {
       const snap=await getDocFromServer(doc(connection.db,'vaults',uid,'incrementalKeys',keyId));
@@ -228,11 +232,13 @@ export default function IncrementalLabPanel(props:Props) {
     } else {
       keys={master:await createSyncKey(),previousMasters:[]};
       await stageSyncKey(connection.db,await wrapSyncKey(keys.master,localWrapping,uid,vaultId,keyId,local.salt),cloudUid);
+      savePendingLabMarker(uid,{vaultId,keyId});
     }
     const identity={uid,vaultId,...keys};
     const transport=observe(incrementalTransport(connection.db,connection.functions,uid,vaultId,labDeviceId(),keyId,cloudUid));
     const p=persistence(identity,uid);
     const s={identity,transport,p,history:historyReader(connection.db,uid),...legacyAccess(connection,uid)};
+    diagnosticStep.current='local-state';
     const state=await p.read();
     if(remoteHead && !state) {
       const restored=await restoreIncremental(identity,remoteHead.root,r=>transport.fetch(r));
@@ -244,11 +250,14 @@ export default function IncrementalLabPanel(props:Props) {
       }
       await p.write({base:restored,sequence:remoteHead.sequence,pending:null,expected:null,baseline:null,before:null},null);
     }
-    saveLabMarker(uid,{vaultId,keyId});
+    diagnosticStep.current='sync';
     if(!remoteHead && !state) {
-      await runIncrementalSync(identity,transport,p,{initial:{baseline:baselineToken,verified:true,externalBackupConfirmed:true}});
+      const result=await runIncrementalSync(identity,transport,p,{initial:{baseline:baselineToken,verified:true,externalBackupConfirmed:true}});
+      if(result.status!=='synced')throw Error('SYNC_CONFLICT_REQUIRED');
     } else if(!await sync(s)){changeSession(s);return;}
-    changeSession(s);setStatus('Synchronisierung serverseitig bestätigt.');setCloudPassword('');setNeedsCloudPassword(false);props.onConnected?.();
+    diagnosticStep.current='confirmation';
+    await confirmSession(s);
+    setStatus('Synchronisierung serverseitig bestätigt.');setCloudPassword('');setNeedsCloudPassword(false);
   });
   useEffect(()=>{
     if(!session || !props.autoAllowed || props.cloudFrozen || conflict)return;
@@ -382,7 +391,9 @@ export default function IncrementalLabPanel(props:Props) {
         <option value="">Version wählen</option><option value="local">Lokale Version</option><option value="remote">Cloud-Version</option></select></label>
         <details><summary>Werte ausdrücklich anzeigen</summary><p>Lokal {display(d.local)}</p><p>Cloud {display(d.remote)}</p></details></div>;
     }))}<button type="button" disabled={busy || conflict.conflicts.some(c=>c.details.some(d=>!choices[`${c.kind}:${c.id}:${d.group}`]))}
-      onClick={()=>void execute(async()=>{await resolveIncrementalSync(session.identity,session.transport,session.p,conflict.local,conflict.head,choices,await readIncrementalRemovals(session.identity.uid));setConflict(null);setStatus('Konfliktentscheidung gespeichert.');})}>Auswahl speichern</button></div>}
+      onClick={()=>void execute(async()=>{const result=await resolveIncrementalSync(session.identity,session.transport,session.p,conflict.local,conflict.head,choices,await readIncrementalRemovals(session.identity.uid));
+        if(result.status==='conflict'){setConflict({conflicts:result.conflicts,preview:result.preview,local:result.local,head:result.head});setChoices({});throw Error('SYNC_CONFLICT_REQUIRED');}
+        await confirmSession(session);setConflict(null);setStatus('Konfliktentscheidung serverseitig bestätigt.');})}>Auswahl speichern</button></div>}
     <p role="status">{busy?'Wird geprüft …':status}</p>
   </section>;
 }

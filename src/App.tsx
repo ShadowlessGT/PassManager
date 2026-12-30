@@ -439,6 +439,7 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [cloudUser, setCloudUser] = useState<string | null>(cloudEmail());
   const [cloudAccountUid,setCloudAccountUid] = useState<string|null>(cloudUid());
+  const [confirmedSyncUid,setConfirmedSyncUid]=useState<string|null>(null);
   const [cloudAuthReady,setCloudAuthReady] = useState(!cloudConfigured);
   const [cloudFormat,setCloudFormat]=useState<{uid:string;mode:CloudFormatMode}|null>(null);
   const [syncFormat,setSyncFormat]=useState<{uid:string;state:'active'|'available'|'not-authorized'|'frozen'|'unknown'}|null>(null);
@@ -658,7 +659,7 @@ export default function App() {
       .finally(() => setLoading(false));
     void deviceUnlockSupported().then(setDeviceSupported).catch(() => setDeviceSupported(false));
     void biometricIsEnabled().then(setDeviceEnabled).catch(() => setDeviceEnabled(false));
-    return onCloudEmailChange((email,uid)=>{setCloudHistory([]);if(restoreOwner.current&&restoreOwner.current!==uid){restoreOwner.current=null;setRestoreCandidate(null);setRestorePassword('');}setCloudUser(email);setCloudAccountUid(uid);setCloudAuthReady(true);});
+    return onCloudEmailChange((email,uid)=>{setCloudHistory([]);if(restoreOwner.current&&restoreOwner.current!==uid){restoreOwner.current=null;setRestoreCandidate(null);setRestorePassword('');}setCloudUser(email);setCloudAccountUid(uid);setConfirmedSyncUid(current=>current===uid?current:null);setCloudAuthReady(true);});
   }, []);
 
   useEffect(() => {
@@ -1281,6 +1282,9 @@ export default function App() {
   async function enableAutomaticCloud() {
     if(cloudBusy)return;
     const uid=cloudUid(); if(!uid)return;
+    if(incrementalLabEnabled && confirmedSyncUid!==uid){
+      setNotice('Bitte zuerst die verschlüsselte Synchronisierung serverseitig bestätigen.');return;
+    }
     if(incrementalLabOwns(uid)){
       try{setCloudConsent(uid,true);setBackupStatusVersion(v=>v+1);setNotice('Automatische Synchronisierung aktiviert.');}
       catch{setNotice('Einstellung konnte nicht gespeichert werden.');}
@@ -1700,11 +1704,14 @@ export default function App() {
                   {cloudPending&&<p role="status">Eine verschlüsselte Cloud-Sicherung wartet auf Bestätigung.</p>}
                   {cloudPending&&cloudWait&&<p role="status">{cloudWait}</p>}
                   {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
-                  <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
-                    disabled={cloudBusy||(syncFormat?.state==='active'&&!incrementalLabOwns(cloudAccountUid))}
+                  <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled && (!incrementalLabEnabled || confirmedSyncUid===cloudAccountUid)}
+                    disabled={cloudBusy||(incrementalLabEnabled && confirmedSyncUid!==cloudAccountUid)||(syncFormat?.state==='active'&&!incrementalLabOwns(cloudAccountUid))}
                     onChange={e=>{if(e.target.checked){void enableAutomaticCloud();return;}try{setCloudConsent(cloudAccountUid,false);setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
                     {incrementalLabEnabled?'Automatische verschlüsselte Synchronisierung':'Automatische Cloud-Sicherung aktivieren'}</label>
+                  {incrementalLabEnabled && confirmedSyncUid!==cloudAccountUid && readCloudState(cloudAccountUid).enabled &&
+                    <button type="button" className="secondary-btn" onClick={()=>{try{setCloudConsent(cloudAccountUid,false);setBackupStatusVersion(v=>v+1);}
+                      catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}>Gespeicherte Automatik ausschalten</button>}
                   <label className="check-line"><input type="checkbox" checked={wifiOnly} onChange={e=>{try{setWifiOnly(e.target.checked);setWifiOnlyState(e.target.checked);}catch{setNotice('WLAN-Einstellung konnte nicht gespeichert werden.');}}}/> Automatische Sicherung nur über WLAN</label>
                   <label className="check-line"><input type="checkbox" checked={imagePolicy.enabled} disabled={!ultra}
                     onChange={e=>changeImagePolicy({...imagePolicy,enabled:e.target.checked})}/> Bilder synchronisieren · Ultra</label>
@@ -1992,8 +1999,9 @@ export default function App() {
         imagePolicy={imagePolicy} syncPreferencesVersion={preferences}
         cloudFrozen={syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'}
         rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
-        autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
-        onConnected={()=>{setFormatCheckVersion(v=>v+1);setBackupStatusVersion(v=>v+1);}}
+        autoAllowed={!!cloudAccountUid && confirmedSyncUid===cloudAccountUid && readCloudState(cloudAccountUid).enabled}
+        onDisconnected={()=>setConfirmedSyncUid(null)}
+        onConnected={()=>{setConfirmedSyncUid(cloudAccountUid);setFormatCheckVersion(v=>v+1);setBackupStatusVersion(v=>v+1);}}
         onExportBackup={()=>exportVault('encrypted')}
         onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);openSettings('cloud','incremental');}}
         getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return {...dataRef.current,backupSettings:portableSettings(preferencesRef.current)};}}

@@ -36,6 +36,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ParolaPasswordSafeDbPlugin.class);
         registerPlugin(ParolaAutofillPlugin.class);
         super.onCreate(savedInstanceState);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(0xff0a1122);
+        }
 
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

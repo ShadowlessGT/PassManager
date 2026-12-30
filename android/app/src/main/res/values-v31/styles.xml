@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.RecoveryGate" parent="AppTheme.NoActionBar">
+        <item name="android:windowBackground">#0a1122</item>
+        <item name="android:statusBarColor">#0a1122</item>
+        <item name="android:navigationBarColor">#0a1122</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#0a1122</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">
+        <item name="android:windowBackground">#0a1122</item>
+        <item name="android:statusBarColor">#0a1122</item>
+        <item name="android:navigationBarColor">#0a1122</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#0a1122</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

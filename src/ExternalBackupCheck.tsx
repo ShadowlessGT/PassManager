@@ -6,7 +6,7 @@ import {backupText} from './backupText';
 import {reportBackupProgress} from './BackupProgressNotice';
 
 // Compare the in-memory models directly without serializing image payloads.
-function equalBackupValue(a:unknown,b:unknown):boolean {
+export function equalBackupValue(a:unknown,b:unknown):boolean {
   if(a===b)return true;
   if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
   if(Array.isArray(a)||Array.isArray(b)){
