@@ -25,9 +25,13 @@ const labTransport=Boolean(import.meta.env.DEV && import.meta.env.VITE_P017_LOCA
   import.meta.env.VITE_P017_EMULATORS==='true' && firebaseConfig.projectId?.startsWith('demo-'));
 const db = app ? (labTransport ? initializeFirestore(app,{experimentalForceLongPolling:true}) : getFirestore(app)) : null;
 // P0.17 qualification is deliberately restricted to a local demo project.
-export const incrementalLabEnabled=Boolean(import.meta.env.DEV && import.meta.env.VITE_P017_LOCAL_LAB==='true' &&
-  import.meta.env.VITE_P017_EMULATORS==='true' && firebaseConfig.projectId?.startsWith('demo-'));
-if(incrementalLabEnabled && app && auth && db) {
+export const incrementalEmulatorLab=labTransport;
+// Candidate builds remain opt-in. The server grant and explicit migration
+// consent are still required for each account before this path can write.
+export const incrementalReleaseCandidate=Boolean(!import.meta.env.DEV &&
+  import.meta.env.VITE_P017_RELEASE_CANDIDATE==='true' && firebaseConfig.projectId==='password-manager-parola');
+export const incrementalLabEnabled=incrementalEmulatorLab || incrementalReleaseCandidate;
+if(incrementalEmulatorLab && app && auth && db) {
   connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
   connectFirestoreEmulator(db,'127.0.0.1',8080);
   connectFunctionsEmulator(getFunctions(app,'europe-west3'),'127.0.0.1',5001);

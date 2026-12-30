@@ -8,10 +8,12 @@ for(const size of [[100,0],[500,10],[1000,30]])for(const edits of [2,20])for(con
   const n=edits*30,parts=Math.ceil(initial.v40Bytes/300000),objects=update.objects;
   // Estimates include staging verification and rule dependencies for P0.17.
   // No free quota, discounts, retries, initial writes or cross-device polling are charged here.
+  const inventory=initial.objects+n*objects,rotationObjects=initial.objects/12;
   const models={v40:{reads:n*(2*parts+5),writes:n*(parts+3),deletes:0,
       storageGiB:initial.v40Bytes*10/2**30,transferGiB:update.v40Bytes*n/2**30,functions:0},
-    v41:{reads:n*(4*objects+9),writes:n*(objects+2),deletes:0,
-      storageGiB:(initial.v41Bytes+update.v41Bytes*n)/2**30,transferGiB:update.v41Bytes*n/2**30,functions:n}};
+    v41:{reads:n*(4*objects+10)+inventory+rotationObjects*4,writes:n*(objects+2)+rotationObjects+4,deletes:1,
+      storageGiB:(initial.v41Bytes*(1+1/12)+update.v41Bytes*n)/2**30,
+      transferGiB:(update.v41Bytes*n+initial.v41Bytes/12)/2**30,functions:n+Math.ceil(inventory/200)+3+1/12}};
   for(const model of Object.values(models)){
     for(const key of ['reads','writes','deletes','storageGiB','transferGiB','functions'])model[key]*=users;
     model.firestoreUsd=+(model.reads*rates.read+model.writes*rates.write+model.deletes*rates.delete+model.storageGiB*rates.storage).toFixed(4);

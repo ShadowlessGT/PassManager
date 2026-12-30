@@ -6,9 +6,10 @@ import {reconcileVault,resolveVaultConflicts} from './incrementalReconcile';
 import {objectPath,planIncremental,restoreIncremental,type ObjectRef,type SyncIdentity} from './incrementalVault';
 import {prepareSync,sendSyncPlan,runIncrementalSync,resolveIncrementalSync,syncSingleEntry,type DurableState,type SyncPersistence} from './incrementalSync';
 import type {SealedObject} from './incrementalCrypto';
-import {createSyncKey,wrapSyncKey,unwrapSyncKey} from './incrementalKeyring';
+import {createSyncKey,wrapSyncKey,unwrapSyncKey,wrapRotatedSyncKey,unwrapSyncKeyChain} from './incrementalKeyring';
 import type {IncrementalTransport,IncrementalHead} from './incrementalTransport';
 import {blankEntry,newVault} from './types';
+import {markIncrementalHistory} from './incrementalGc';
 
 async function fixture(){
   const master=await deriveVaultKey('synthetic master password for tests',newSalt());
@@ -30,6 +31,51 @@ class MemoryTransport implements IncrementalTransport {
 }
 
 describe('incremental encrypted vault',()=>{
+  it('recovers an interrupted offline plan after another device rotates keys',async()=>{
+    const {identity,vault}=await fixture(),t=new MemoryTransport();let local=structuredClone(vault);
+    const initial=await planIncremental(identity,vault);await sendSyncPlan(t,initial,null,null);
+    local.entries[0].notes='offline edit';
+    const pending=await planIncremental(identity,local,initial.snapshot);
+    let state:DurableState={base:initial.snapshot,sequence:1,pending,expected:initial.snapshot.root.revision,baseline:null,before:vault};
+    const next={...identity,master:await createSyncKey(),previousMasters:[identity.master]};
+    const rotation=await planIncremental(next,vault,initial.snapshot,{},true);
+    await sendSyncPlan(t,rotation,initial.snapshot.root.revision,null);
+    let oldKey=true,revision='r1';
+    const p:SyncPersistence={async read(){return {state,revision,oldKey};},async write(s,expected){
+      if(expected!==revision)throw Error('conflict');state=s;oldKey=false;return revision=crypto.randomUUID();},
+      async local(){return structuredClone(local);},async replaceLocal(expected,value){expect(local).toEqual(expected);local=structuredClone(value);}};
+    expect((await runIncrementalSync(next,t,p)).status).toBe('synced');
+    expect(state.recovery?.length).toBe(1);
+    expect((await restoreIncremental(next,(await t.head())!.root,r=>t.fetch(r))).vault.entries[0].notes).toBe('offline edit');
+    await expect(restoreIncremental(identity,(await t.head())!.root,r=>t.fetch(r))).rejects.toThrow();
+  });
+  it('rotates data keys and all live attachments while retaining authenticated historical access',async()=>{
+    const {identity,vault}=await fixture(),t=new MemoryTransport();
+    const first=await planIncremental(identity,vault);await sendSyncPlan(t,first,null,null);
+    const salt=newSalt(),wrapping=await deriveVaultKey('new synthetic password',salt),next=await createSyncKey();
+    const old=await wrapSyncKey(identity.master,wrapping,identity.uid,identity.vaultId,'old',salt);
+    const envelope=await wrapRotatedSyncKey(next,wrapping,identity.master,identity.uid,identity.vaultId,'next','old',salt);
+    const keys=await unwrapSyncKeyChain(envelope,wrapping,identity.uid,identity.vaultId,'next',async()=>old);
+    const rotated={...identity,...keys},plan=await planIncremental(rotated,vault,first.snapshot,{},true);
+    expect(plan.objects.filter(o=>o.context.kind==='attachment').length).toBeGreaterThan(0);
+    await sendSyncPlan(t,plan,first.snapshot.root.revision,null);
+    expect((await restoreIncremental(rotated,first.snapshot.root,r=>t.fetch(r))).vault.entries).toEqual(vault.entries);
+    expect((await restoreIncremental(rotated,plan.snapshot.root,r=>t.fetch(r))).vault.entries).toEqual(vault.entries);
+    await expect(restoreIncremental(identity,plan.snapshot.root,r=>t.fetch(r))).rejects.toThrow();
+    await expect(unwrapSyncKeyChain({...envelope,previous:{...envelope.previous!,keyId:'other'}},wrapping,identity.uid,identity.vaultId,'next',async()=>old)).rejects.toThrow();
+  });
+  it('marks historical attachments and pending recovery plans; aborts on missing history',async()=>{
+    const {identity,vault}=await fixture(),t=new MemoryTransport();
+    const first=await planIncremental(identity,vault);await sendSyncPlan(t,first,null,null);
+    const changed=structuredClone(vault);changed.entries[0].images=[];
+    const second=await planIncremental(identity,changed,first.snapshot);await sendSyncPlan(t,second,first.snapshot.root.revision,null);
+    const pending=await planIncremental(identity,{...changed,entries:changed.entries.slice(0,1)},second.snapshot,{entries:[changed.entries[1].id]});
+    const state:DurableState={base:second.snapshot,sequence:2,pending,expected:second.snapshot.root.revision,baseline:null,before:changed};
+    const marked=await markIncrementalHistory(identity,[first.snapshot.root,second.snapshot.root],t,state);
+    for(const o of [...first.objects,...second.objects,...pending.objects])expect(marked.has(o.context.revision)).toBe(true);
+    const attachment=first.objects.find(o=>o.context.kind==='attachment')!;t.objects.delete(attachment.context.revision);
+    await expect(markIncrementalHistory(identity,[first.snapshot.root,second.snapshot.root],t,state)).rejects.toThrow();
+  });
   it('rewraps a data key under a new password without reencrypting vault objects',async()=>{
     const salt=newSalt(),newSaltValue=newSalt();
     const old=await deriveVaultKey('synthetic old password',salt),next=await deriveVaultKey('synthetic new password',newSaltValue);

@@ -1,4 +1,4 @@
-import {deriveObjectKey,openObject,sealObject,type ObjectContext} from './incrementalCrypto';
+import {deriveObjectKey,deriveReadKeys,openSyncObject,sealObject,type ObjectContext} from './incrementalCrypto';
 import {planIncremental,restoreIncremental,type SyncIdentity,type SyncSnapshot,type SyncPlan} from './incrementalVault';
 import {reconcileVault,resolveVaultConflicts,type VaultConflict} from './incrementalReconcile';
 import {sameValue} from './incrementalMerge';
@@ -11,12 +11,15 @@ export type DurableState={base:SyncSnapshot|null;sequence:number;pending:SyncPla
 function stateContext(i:SyncIdentity,revision:string,parents:string[]):ObjectContext {
   return {uid:i.uid,vaultId:i.vaultId,kind:'manifest',objectId:'local-state',revision,parents};
 }
-export async function loadSyncState(i:SyncIdentity):Promise<{state:DurableState;revision:string}|null> {
+export async function loadSyncState(i:SyncIdentity):Promise<{state:DurableState;revision:string;oldKey?:boolean}|null> {
   const sealed=await readIncrementalState(i.uid,i.vaultId);if(!sealed)return null;
-  const key=await deriveObjectKey(i.master,i.uid,i.vaultId,'manifest');
+  const keys=await deriveReadKeys(i,'manifest');
   const c=sealed.context;
-  const state=await openObject<DurableState>(sealed,key,stateContext(i,c.revision,c.parents));
-  return {state,revision:c.revision};
+  for(let n=0;n<keys.length;n++)try{
+    const state=await openSyncObject<DurableState>(sealed,[keys[n]],stateContext(i,c.revision,c.parents));
+    return {state,revision:c.revision,oldKey:n>0};
+  }catch{/* Try a retained historical key. */}
+  throw Error('SYNC_STATE_KEY_REQUIRED');
 }
 export async function saveSyncState(i:SyncIdentity,state:DurableState,expected:string|null):Promise<string> {
   const revision=crypto.randomUUID(),key=await deriveObjectKey(i.master,i.uid,i.vaultId,'manifest');
@@ -56,11 +59,11 @@ export async function prepareSync(i:SyncIdentity,transport:IncrementalTransport,
   if(head.root.revision!==base.root.revision) {
     // Walk authenticated root parents to reject rollback and divergent histories.
     let cursor=head.root;const seen=new Set<string>();
-    const key=await deriveObjectKey(i.master,i.uid,i.vaultId,'manifest');
+    const keys=await deriveReadKeys(i,'manifest');
     while(cursor.revision!==base.root.revision) {
       if(seen.has(cursor.revision) || seen.size>=256 || cursor.kind!=='manifest' || cursor.objectId!=='root')throw new Error('SYNC_HEAD_ROLLBACK');
       seen.add(cursor.revision);
-      await openObject(await transport.fetch(cursor),key,{uid:i.uid,vaultId:i.vaultId,...cursor});
+      await openSyncObject(await transport.fetch(cursor),keys,{uid:i.uid,vaultId:i.vaultId,...cursor});
       const parent=cursor.parents[0];if(!parent)throw new Error('SYNC_HEAD_ROLLBACK');
       if(parent===base.root.revision)break;
       // Fetching by revision requires the authenticated parent context from the stored object.
@@ -78,7 +81,7 @@ export async function prepareSync(i:SyncIdentity,transport:IncrementalTransport,
 }
 
 export interface SyncPersistence {
-  read():Promise<{state:DurableState;revision:string}|null>;
+  read():Promise<{state:DurableState;revision:string;oldKey?:boolean}|null>;
   write(state:DurableState,expected:string|null):Promise<string>;
   local():Promise<VaultData>;
   /** Must compare the expected vault and durably save the replacement, keeping recovery generations. */
@@ -98,6 +101,21 @@ export async function runIncrementalSync(i:SyncIdentity,t:IncrementalTransport,p
     const plan=await planIncremental(i,local);
     const state:DurableState={base:null,sequence:0,pending:plan,expected:null,baseline:options.initial.baseline,before:local};
     stored={state,revision:await p.write(state,null)};
+  }
+  if(stored.oldKey) {
+    const state=stored.state,head=await t.head();
+    if(state.pending && head?.root.revision!==state.pending.snapshot.root.revision && (head?.root.revision??null)===state.expected) {
+      if((state.recovery?.length??0)>=8)throw Error('SYNC_RECOVERY_LIMIT');
+      // Never upload ciphertext encrypted with a retired data key. Keep the old
+      // plan locally and rebuild against the exact expected committed snapshot.
+      const prior=head?await restoreIncremental(i,head.root,r=>t.fetch(r)):undefined;
+      const target=state.pending.snapshot.vault;
+      const removals={entries:prior?.vault.entries.filter(e=>!target.entries.some(t=>t.id===e.id)).map(e=>e.id),
+        categories:prior?.vault.categories?.filter(c=>!target.categories?.some(t=>t.id===c.id)).map(c=>c.id)};
+      const pending=await planIncremental(i,target,prior,removals);
+      const next={...state,pending,recovery:[...(state.recovery??[]),{plan:state.pending,before:state.before,after:state.after}]};
+      stored={state:next,revision:await p.write(next,stored.revision)};
+    } else if(!state.pending)stored={state,revision:await p.write(state,stored.revision)};
   }
   const resume=async(state:DurableState,revision:string):Promise<{status:'synced';sequence:number}>=>{
     const plan=state.pending!;
@@ -153,8 +171,9 @@ export async function runIncrementalSync(i:SyncIdentity,t:IncrementalTransport,p
 /** Explicitly upload one entry and its category dependencies. Other local edits remain pending. */
 export async function syncSingleEntry(i:SyncIdentity,t:IncrementalTransport,p:SyncPersistence,id:string,
   removals:{entries?:string[];categories?:string[]}={}):Promise<{status:'synced';sequence:number}> {
-  const stored=await p.read();
+  let stored=await p.read();
   if(!stored?.state.base || stored.state.pending)throw new Error('SYNC_PENDING_REQUIRED');
+  if(stored.oldKey)stored={state:stored.state,revision:await p.write(stored.state,stored.revision)};
   const local=await p.local(),prepared=await prepareSync(i,t,stored.state.base,local,removals);
   if(prepared.status==='conflict')throw new Error('SYNC_CONFLICT_REQUIRED');
   const remote=prepared.status==='unchanged'?prepared.base:prepared.remote;

@@ -25,14 +25,14 @@
           "internetUsdAt011": 0.0228
         },
         "v41": {
-          "reads": 126000,
-          "writes": 30000,
-          "deletes": 0,
-          "storageGiB": 0.05147922784090042,
-          "transferGiB": 0.04102103412151337,
-          "functions": 6000,
-          "firestoreUsd": 0.0903,
-          "internetUsdAt011": 0.0045
+          "reads": 161866.6666666667,
+          "writes": 31416.666666666668,
+          "deletes": 100,
+          "storageGiB": 0.048032915219664574,
+          "transferGiB": 0.037537096068263054,
+          "functions": 6408.333333333333,
+          "firestoreUsd": 0.1055,
+          "internetUsdAt011": 0.0041
         }
       }
     },
@@ -53,14 +53,14 @@
           "internetUsdAt011": 0.228
         },
         "v41": {
-          "reads": 1260000,
-          "writes": 300000,
-          "deletes": 0,
-          "storageGiB": 0.5147922784090042,
-          "transferGiB": 0.41021034121513367,
-          "functions": 60000,
-          "firestoreUsd": 0.9026,
-          "internetUsdAt011": 0.0451
+          "reads": 1618666.6666666667,
+          "writes": 314166.6666666667,
+          "deletes": 1000,
+          "storageGiB": 0.48032915219664574,
+          "transferGiB": 0.37537096068263054,
+          "functions": 64083.33333333333,
+          "firestoreUsd": 1.0552,
+          "internetUsdAt011": 0.0413
         }
       }
     },
@@ -81,14 +81,14 @@
           "internetUsdAt011": 2.2801
         },
         "v41": {
-          "reads": 12600000,
-          "writes": 3000000,
-          "deletes": 0,
-          "storageGiB": 5.147922784090042,
-          "transferGiB": 4.102103412151337,
-          "functions": 600000,
-          "firestoreUsd": 9.0263,
-          "internetUsdAt011": 0.4512
+          "reads": 16186666.666666668,
+          "writes": 3141666.666666667,
+          "deletes": 10000,
+          "storageGiB": 4.803291521966457,
+          "transferGiB": 3.7537096068263054,
+          "functions": 640833.3333333333,
+          "firestoreUsd": 10.5518,
+          "internetUsdAt011": 0.4129
         }
       }
     },
@@ -109,14 +109,14 @@
           "internetUsdAt011": 22.8007
         },
         "v41": {
-          "reads": 126000000,
-          "writes": 30000000,
-          "deletes": 0,
-          "storageGiB": 51.47922784090042,
-          "transferGiB": 41.02103412151337,
-          "functions": 6000000,
-          "firestoreUsd": 90.2631,
-          "internetUsdAt011": 4.5123
+          "reads": 161866666.6666667,
+          "writes": 31416666.666666668,
+          "deletes": 100000,
+          "storageGiB": 48.032915219664574,
+          "transferGiB": 37.537096068263054,
+          "functions": 6408333.333333333,
+          "firestoreUsd": 105.5184,
+          "internetUsdAt011": 4.1291
         }
       }
     },
@@ -137,14 +137,14 @@
           "internetUsdAt011": 0.228
         },
         "v41": {
-          "reads": 1260000,
-          "writes": 300000,
-          "deletes": 0,
-          "storageGiB": 0.4206685349345207,
-          "transferGiB": 0.41021034121513367,
-          "functions": 60000,
-          "firestoreUsd": 0.8916,
-          "internetUsdAt011": 0.0451
+          "reads": 1457866.6666666665,
+          "writes": 301416.6666666666,
+          "deletes": 100,
+          "storageGiB": 0.3779949154704809,
+          "transferGiB": 0.3674990963190794,
+          "functions": 61208.333333333336,
+          "firestoreUsd": 0.9655,
+          "internetUsdAt011": 0.0404
         }
       }
     },
@@ -165,14 +165,14 @@
           "internetUsdAt011": 2.2801
         },
         "v41": {
-          "reads": 12600000,
-          "writes": 3000000,
-          "deletes": 0,
-          "storageGiB": 4.206685349345207,
-          "transferGiB": 4.102103412151337,
-          "functions": 600000,
-          "firestoreUsd": 8.9162,
-          "internetUsdAt011": 0.4512
+          "reads": 14578666.666666666,
+          "writes": 3014166.6666666665,
+          "deletes": 1000,
+          "storageGiB": 3.779949154704809,
+          "transferGiB": 3.674990963190794,
+          "functions": 612083.3333333334,
+          "firestoreUsd": 9.6546,
+          "internetUsdAt011": 0.4042
         }
       }
     },
@@ -193,14 +193,14 @@
           "internetUsdAt011": 22.8007
         },
         "v41": {
-          "reads": 126000000,
-          "writes": 30000000,
-          "deletes": 0,
-          "storageGiB": 42.06685349345207,
-          "transferGiB": 41.02103412151337,
-          "functions": 6000000,
-          "firestoreUsd": 89.1618,
-          "internetUsdAt011": 4.5123
+          "reads": 145786666.66666666,
+          "writes": 30141666.666666664,
+          "deletes": 10000,
+          "storageGiB": 37.79949154704809,
+          "transferGiB": 36.74990963190794,
+          "functions": 6120833.333333334,
+          "firestoreUsd": 96.5464,
+          "internetUsdAt011": 4.0425
         }
       }
     },
@@ -221,14 +221,14 @@
           "internetUsdAt011": 228.0068
         },
         "v41": {
-          "reads": 1260000000,
-          "writes": 300000000,
-          "deletes": 0,
-          "storageGiB": 420.6685349345207,
-          "transferGiB": 410.21034121513367,
-          "functions": 60000000,
-          "firestoreUsd": 891.6182,
-          "internetUsdAt011": 45.1231
+          "reads": 1457866666.6666665,
+          "writes": 301416666.6666666,
+          "deletes": 100000,
+          "storageGiB": 377.9949154704809,
+          "transferGiB": 367.4990963190794,
+          "functions": 61208333.333333336,
+          "firestoreUsd": 965.4639,
+          "internetUsdAt011": 40.4249
         }
       }
     },
@@ -249,14 +249,14 @@
           "internetUsdAt011": 8.708
         },
         "v41": {
-          "reads": 126000,
-          "writes": 30000,
-          "deletes": 0,
-          "storageGiB": 1.4210764318704605,
-          "transferGiB": 0.067954882979393,
-          "functions": 6000,
-          "firestoreUsd": 0.2505,
-          "internetUsdAt011": 0.0075
+          "reads": 226133.33333333334,
+          "writes": 35433.33333333333,
+          "deletes": 100,
+          "storageGiB": 1.5233978939553101,
+          "transferGiB": 0.1702767175932725,
+          "functions": 6608.333333333333,
+          "firestoreUsd": 0.3079,
+          "internetUsdAt011": 0.0187
         }
       }
     },
@@ -277,14 +277,14 @@
           "internetUsdAt011": 87.0805
         },
         "v41": {
-          "reads": 1260000,
-          "writes": 300000,
-          "deletes": 0,
-          "storageGiB": 14.210764318704605,
-          "transferGiB": 0.67954882979393,
-          "functions": 60000,
-          "firestoreUsd": 2.5051,
-          "internetUsdAt011": 0.0748
+          "reads": 2261333.3333333335,
+          "writes": 354333.3333333333,
+          "deletes": 1000,
+          "storageGiB": 15.2339789395531,
+          "transferGiB": 1.7027671759327252,
+          "functions": 66083.33333333333,
+          "firestoreUsd": 3.079,
+          "internetUsdAt011": 0.1873
         }
       }
     },
@@ -305,14 +305,14 @@
           "internetUsdAt011": 870.8045
         },
         "v41": {
-          "reads": 12600000,
-          "writes": 3000000,
-          "deletes": 0,
-          "storageGiB": 142.10764318704605,
-          "transferGiB": 6.7954882979393005,
-          "functions": 600000,
-          "firestoreUsd": 25.0506,
-          "internetUsdAt011": 0.7475
+          "reads": 22613333.333333336,
+          "writes": 3543333.333333333,
+          "deletes": 10000,
+          "storageGiB": 152.339789395531,
+          "transferGiB": 17.02767175932725,
+          "functions": 660833.3333333333,
+          "firestoreUsd": 30.79,
+          "internetUsdAt011": 1.873
         }
       }
     },
@@ -333,14 +333,14 @@
           "internetUsdAt011": 8708.0451
         },
         "v41": {
-          "reads": 126000000,
-          "writes": 30000000,
-          "deletes": 0,
-          "storageGiB": 1421.0764318704605,
-          "transferGiB": 67.954882979393,
-          "functions": 6000000,
-          "firestoreUsd": 250.5059,
-          "internetUsdAt011": 7.475
+          "reads": 226133333.33333334,
+          "writes": 35433333.33333333,
+          "deletes": 100000,
+          "storageGiB": 1523.39789395531,
+          "transferGiB": 170.2767175932725,
+          "functions": 6608333.333333333,
+          "firestoreUsd": 307.8996,
+          "internetUsdAt011": 18.7304
         }
       }
     },
@@ -361,14 +361,14 @@
           "internetUsdAt011": 87.0805
         },
         "v41": {
-          "reads": 1260000,
-          "writes": 300000,
-          "deletes": 0,
-          "storageGiB": 2.0326703786849976,
-          "transferGiB": 0.67954882979393,
-          "functions": 60000,
-          "firestoreUsd": 1.0802,
-          "internetUsdAt011": 0.0748
+          "reads": 1522133.3333333335,
+          "writes": 305433.3333333334,
+          "deletes": 100,
+          "storageGiB": 2.0410474700232344,
+          "transferGiB": 0.687926293661197,
+          "functions": 61508.333333333336,
+          "firestoreUsd": 1.1898,
+          "internetUsdAt011": 0.0757
         }
       }
     },
@@ -389,14 +389,14 @@
           "internetUsdAt011": 870.8045
         },
         "v41": {
-          "reads": 12600000,
-          "writes": 3000000,
-          "deletes": 0,
-          "storageGiB": 20.326703786849976,
-          "transferGiB": 6.7954882979393005,
-          "functions": 600000,
-          "firestoreUsd": 10.8022,
-          "internetUsdAt011": 0.7475
+          "reads": 15221333.333333334,
+          "writes": 3054333.3333333335,
+          "deletes": 1000,
+          "storageGiB": 20.410474700232346,
+          "transferGiB": 6.87926293661197,
+          "functions": 615083.3333333334,
+          "firestoreUsd": 11.898,
+          "internetUsdAt011": 0.7567
         }
       }
     },
@@ -417,14 +417,14 @@
           "internetUsdAt011": 8708.0451
         },
         "v41": {
-          "reads": 126000000,
-          "writes": 30000000,
-          "deletes": 0,
-          "storageGiB": 203.26703786849976,
-          "transferGiB": 67.954882979393,
-          "functions": 6000000,
-          "firestoreUsd": 108.0222,
-          "internetUsdAt011": 7.475
+          "reads": 152213333.33333334,
+          "writes": 30543333.333333336,
+          "deletes": 10000,
+          "storageGiB": 204.10474700232345,
+          "transferGiB": 68.7926293661197,
+          "functions": 6150833.333333334,
+          "firestoreUsd": 118.9805,
+          "internetUsdAt011": 7.5672
         }
       }
     },
@@ -445,14 +445,14 @@
           "internetUsdAt011": 87080.4515
         },
         "v41": {
-          "reads": 1260000000,
-          "writes": 300000000,
-          "deletes": 0,
-          "storageGiB": 2032.6703786849976,
-          "transferGiB": 679.54882979393,
-          "functions": 60000000,
-          "firestoreUsd": 1080.2224,
-          "internetUsdAt011": 74.7504
+          "reads": 1522133333.3333335,
+          "writes": 305433333.3333334,
+          "deletes": 100000,
+          "storageGiB": 2041.0474700232346,
+          "transferGiB": 687.926293661197,
+          "functions": 61508333.333333336,
+          "firestoreUsd": 1189.8046,
+          "internetUsdAt011": 75.6719
         }
       }
     },
@@ -473,14 +473,14 @@
           "internetUsdAt011": 26.0099
         },
         "v41": {
-          "reads": 126000,
-          "writes": 30000,
-          "deletes": 0,
-          "storageGiB": 4.086017981171608,
-          "transferGiB": 0.07535330951213837,
-          "functions": 6000,
-          "firestoreUsd": 0.5623,
-          "internetUsdAt011": 0.0083
+          "reads": 314666.6666666666,
+          "writes": 40966.66666666667,
+          "deletes": 100,
+          "storageGiB": 4.427193446705738,
+          "transferGiB": 0.41652691240111983,
+          "functions": 7008.333333333333,
+          "firestoreUsd": 0.6886,
+          "internetUsdAt011": 0.0458
         }
       }
     },
@@ -501,14 +501,14 @@
           "internetUsdAt011": 260.0988
         },
         "v41": {
-          "reads": 1260000,
-          "writes": 300000,
-          "deletes": 0,
-          "storageGiB": 40.86017981171608,
-          "transferGiB": 0.7535330951213837,
-          "functions": 60000,
-          "firestoreUsd": 5.623,
-          "internetUsdAt011": 0.0829
+          "reads": 3146666.6666666665,
+          "writes": 409666.6666666667,
+          "deletes": 1000,
+          "storageGiB": 44.271934467057385,
+          "transferGiB": 4.165269124011198,
+          "functions": 70083.33333333333,
+          "firestoreUsd": 6.8865,
+          "internetUsdAt011": 0.4582
         }
       }
     },
@@ -529,14 +529,14 @@
           "internetUsdAt011": 2600.9875
         },
         "v41": {
-          "reads": 12600000,
-          "writes": 3000000,
-          "deletes": 0,
-          "storageGiB": 408.6017981171608,
-          "transferGiB": 7.535330951213837,
-          "functions": 600000,
-          "firestoreUsd": 56.2304,
-          "internetUsdAt011": 0.8289
+          "reads": 31466666.666666664,
+          "writes": 4096666.666666667,
+          "deletes": 10000,
+          "storageGiB": 442.71934467057383,
+          "transferGiB": 41.652691240111984,
+          "functions": 700833.3333333333,
+          "firestoreUsd": 68.8646,
+          "internetUsdAt011": 4.5818
         }
       }
     },
@@ -557,14 +557,14 @@
           "internetUsdAt011": 26009.8751
         },
         "v41": {
-          "reads": 126000000,
-          "writes": 30000000,
-          "deletes": 0,
-          "storageGiB": 4086.017981171608,
-          "transferGiB": 75.35330951213837,
-          "functions": 6000000,
-          "firestoreUsd": 562.3041,
-          "internetUsdAt011": 8.2889
+          "reads": 314666666.6666666,
+          "writes": 40966666.66666667,
+          "deletes": 100000,
+          "storageGiB": 4427.193446705738,
+          "transferGiB": 416.52691240111983,
+          "functions": 7008333.333333333,
+          "firestoreUsd": 688.6456,
+          "internetUsdAt011": 45.818
         }
       }
     },
@@ -585,14 +585,14 @@
           "internetUsdAt011": 260.0988
         },
         "v41": {
-          "reads": 1260000,
-          "writes": 300000,
-          "deletes": 0,
-          "storageGiB": 4.764197766780853,
-          "transferGiB": 0.7535330951213837,
-          "functions": 60000,
-          "firestoreUsd": 1.3998,
-          "internetUsdAt011": 0.0829
+          "reads": 1610666.6666666665,
+          "writes": 310966.6666666666,
+          "deletes": 100,
+          "storageGiB": 5.167935757587353,
+          "transferGiB": 1.1572692232827344,
+          "functions": 61808.333333333336,
+          "firestoreUsd": 1.5967,
+          "internetUsdAt011": 0.1273
         }
       }
     },
@@ -613,14 +613,14 @@
           "internetUsdAt011": 2600.9875
         },
         "v41": {
-          "reads": 12600000,
-          "writes": 3000000,
-          "deletes": 0,
-          "storageGiB": 47.64197766780853,
-          "transferGiB": 7.535330951213837,
-          "functions": 600000,
-          "firestoreUsd": 13.9981,
-          "internetUsdAt011": 0.8289
+          "reads": 16106666.666666666,
+          "writes": 3109666.6666666665,
+          "deletes": 1000,
+          "storageGiB": 51.67935757587353,
+          "transferGiB": 11.572692232827345,
+          "functions": 618083.3333333334,
+          "firestoreUsd": 15.9665,
+          "internetUsdAt011": 1.273
         }
       }
     },
@@ -641,14 +641,14 @@
           "internetUsdAt011": 26009.8751
         },
         "v41": {
-          "reads": 126000000,
-          "writes": 30000000,
-          "deletes": 0,
-          "storageGiB": 476.4197766780853,
-          "transferGiB": 75.35330951213837,
-          "functions": 6000000,
-          "firestoreUsd": 139.9811,
-          "internetUsdAt011": 8.2889
+          "reads": 161066666.66666666,
+          "writes": 31096666.666666664,
+          "deletes": 10000,
+          "storageGiB": 516.7935757587353,
+          "transferGiB": 115.72692232827345,
+          "functions": 6180833.333333334,
+          "firestoreUsd": 159.6652,
+          "internetUsdAt011": 12.73
         }
       }
     },
@@ -669,14 +669,14 @@
           "internetUsdAt011": 260098.7513
         },
         "v41": {
-          "reads": 1260000000,
-          "writes": 300000000,
-          "deletes": 0,
-          "storageGiB": 4764.197766780853,
-          "transferGiB": 753.5330951213837,
-          "functions": 60000000,
-          "firestoreUsd": 1399.8111,
-          "internetUsdAt011": 82.8886
+          "reads": 1610666666.6666665,
+          "writes": 310966666.6666666,
+          "deletes": 100000,
+          "storageGiB": 5167.935757587353,
+          "transferGiB": 1157.2692232827344,
+          "functions": 61808333.333333336,
+          "firestoreUsd": 1596.6525,
+          "internetUsdAt011": 127.2996
         }
       }
     }

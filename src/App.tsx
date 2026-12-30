@@ -1140,8 +1140,8 @@ export default function App() {
     setNotice(imported + ' Einträge aus verschlüsseltem Backup importiert'+(restorePrefs&&incoming.backupSettings?' · Einstellungen übernommen':''));
   }
 
-  async function changeMasterPassword(previous: string, next: string) {
-    if(incrementalLabOwns(cloudUid()))throw new Error('Im P0.17-Labor muss zuerst der Schlüsselwechsel der Cloud-Synchronisierung qualifiziert werden.');
+  async function changeMasterPassword(previous: string, next: string,rotation?:{salt:string}) {
+    if(incrementalLabOwns(cloudUid()) && !rotation)throw new Error('Bitte den Schlüsselwechsel unter Verschlüsselte Synchronisierung verwenden.');
     if (!key || !dataRef.current) throw new Error('Tresor gesperrt.');
     await writes.current;
     const encrypted = await readLocalVault();
@@ -1149,11 +1149,11 @@ export default function App() {
     const previousKey = await deriveVaultKey(previous, encrypted.salt);
     // Only the correct current master password may rotate the key.
     const clear = await decryptVault(encrypted, previousKey);
-    const newVaultSalt = newSalt();
+    const newVaultSalt = rotation?.salt??newSalt();
     const nextKey = await deriveVaultKey(next, newVaultSalt);
     const replacement = await encryptVault(clear, nextKey, newVaultSalt);
     const uid=cloudUid(), cloudState=uid?readCloudState(uid):null;
-    const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled
+    const pending:PendingCloudBackup|undefined=uid && cloudState?.enabled && !rotation
       ? {uid,envelope:await encryptVault(backupData(clear,preferences,true),nextKey,newVaultSalt),
         expectedRevision:cloudState.revision,count:clear.entries.length,sourceNonce:replacement.nonce} : undefined;
     await saveReplica(replacement);
@@ -1486,6 +1486,7 @@ export default function App() {
     <div className={(simple ? 'app-shell simple-ui text-' + preferences.textSize : 'app-shell expert-ui')+
       (tab==='vault'?' vault-landing':'')}>
       {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='account'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
+        rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
         autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
         onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);setTab('account');}}
         getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return dataRef.current;}}

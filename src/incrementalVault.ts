@@ -1,4 +1,4 @@
-import { deriveObjectKey, openObject, sealObject, type ObjectContext, type ObjectKind, type SealedObject } from './incrementalCrypto';
+import { deriveObjectKey, deriveReadKeys, openSyncObject, openObject, sealObject, type ObjectContext, type ObjectKind, type SealedObject } from './incrementalCrypto';
 import { sameValue } from './incrementalMerge';
 import type { VaultData, VaultEntry, VaultCategory } from './types';
 
@@ -8,7 +8,7 @@ type Attachment = {chunks:ObjectRef[]};
 type EntryPayload = {entry:Omit<VaultEntry,'images'>; images:Attachment[]};
 export type SyncSnapshot = {root:ObjectRef; manifest:SyncManifest; vault:VaultData; payloads:Record<string,EntryPayload>};
 export type SyncPlan = {snapshot:SyncSnapshot; objects:SealedObject[]};
-export type SyncIdentity = {uid:string; vaultId:string; master:CryptoKey};
+export type SyncIdentity = {uid:string; vaultId:string; master:CryptoKey;previousMasters?:CryptoKey[]};
 const CHUNK=128_000; // ASCII data URLs are normally base64; bound by UTF-16 units before encryption.
 const pageFor=(name:string)=>{
   let hash=2166136261;
@@ -29,7 +29,7 @@ function checkVault(v:VaultData):void {
 /** Build immutable encrypted revisions. Existing objects and attachments are reused locally.
  * A plan is not committed until its root is activated with a server-side compare-and-swap. */
 export async function planIncremental(identity:SyncIdentity,vault:VaultData,previous?:SyncSnapshot,
-  approvedRemovals:{entries?:string[];categories?:string[]}={}):Promise<SyncPlan> {
+  approvedRemovals:{entries?:string[];categories?:string[]}={},rekey=false):Promise<SyncPlan> {
   checkVault(vault);
   if(!previous && !vault.entries.length)throw new Error('SYNC_EMPTY_OR_INVALID');
   const keys=new Map<ObjectKind,CryptoKey>(),objects:SealedObject[]=[];
@@ -57,7 +57,7 @@ export async function planIncremental(identity:SyncIdentity,vault:VaultData,prev
   const current=new Set(vault.entries.map(e=>e.id));
   for(const entry of vault.entries) {
     const name=slot('entry',entry.id),old=refs[name],prior=before.get(entry.id);
-    if(old && sameValue(prior,entry))continue;
+    if(!rekey && old && sameValue(prior,entry))continue;
     const images:Attachment[]=[];
     // Existing image references are recovered from the prior encrypted entry below.
     let priorPayload:EntryPayload|undefined;
@@ -67,7 +67,7 @@ export async function planIncremental(identity:SyncIdentity,vault:VaultData,prev
     }
     for(const image of entry.images??[]) {
       const index=prior?.images?.indexOf(image)??-1;
-      if(index>=0 && priorPayload?.images[index]) {images.push(priorPayload.images[index]);continue;}
+      if(!rekey && index>=0 && priorPayload?.images[index]) {images.push(priorPayload.images[index]);continue;}
       const chunks:ObjectRef[]=[];
       for(let n=0;n<image.length;n+=CHUNK)chunks.push(await put('attachment',crypto.randomUUID(),image.slice(n,n+CHUNK)));
       if(!chunks.length)throw new Error('SYNC_ATTACHMENT_INVALID');
@@ -85,7 +85,7 @@ export async function planIncremental(identity:SyncIdentity,vault:VaultData,prev
   const cats=new Set((vault.categories??[]).map(c=>c.id));
   for(const cat of vault.categories??[]) {
     const name=slot('category',cat.id);
-    if(!refs[name] || !sameValue(priorCats.get(cat.id),cat))refs[name]=await put('category',cat.id,{deleted:false,value:cat},refs[name]);
+    if(rekey || !refs[name] || !sameValue(priorCats.get(cat.id),cat))refs[name]=await put('category',cat.id,{deleted:false,value:cat},refs[name]);
   }
   for(const [id] of priorCats)if(!cats.has(id)) {
     if(!approvedRemovals.categories?.includes(id))throw new Error('SYNC_DELETE_NOT_CONFIRMED');
@@ -95,14 +95,18 @@ export async function planIncremental(identity:SyncIdentity,vault:VaultData,prev
     entryOrder:vault.entries.map(e=>e.id),categoriesPresent:!!vault.categories,categoryOrder:(vault.categories??[]).map(c=>c.id)};
   const priorSettings={backupSettings:previous?.vault.backupSettings,backupWithoutImages:previous?.vault.backupWithoutImages,
     entryOrder:previous?.vault.entries.map(e=>e.id),categoriesPresent:!!previous?.vault.categories,categoryOrder:(previous?.vault.categories??[]).map(c=>c.id)};
-  if(!previous || !sameValue(settings,priorSettings))refs['settings:root']=await put('settings','root',settings,refs['settings:root']);
+  if(rekey)for(const [name,old] of Object.entries(refs)) {
+    if((old.kind==='entry' && !current.has(old.objectId)) || (old.kind==='category' && !cats.has(old.objectId)))
+      refs[name]=await put(old.kind,old.objectId,{deleted:true},old);
+  }
+  if(rekey || !previous || !sameValue(settings,priorSettings))refs['settings:root']=await put('settings','root',settings,refs['settings:root']);
   const pages:Record<string,ObjectRef>={};
   const buckets:Record<string,Record<string,ObjectRef>>={};
   for(const [name,r] of Object.entries(refs)) {const page=pageFor(name);(buckets[page]??={})[name]=r;}
   for(const [page,contents] of Object.entries(buckets)) {
     const old=previous?.manifest.pages[page];
     const oldContents=Object.fromEntries(Object.entries(previous?.manifest.refs??{}).filter(([name])=>pageFor(name)===page));
-    pages[page]=old && sameValue(oldContents,contents)?old:await put('manifest',page,contents,old);
+    pages[page]=!rekey && old && sameValue(oldContents,contents)?old:await put('manifest',page,contents,old);
   }
   const manifest:SyncManifest={schema:1,refs,pages};
   const root=await put('manifest','root',{schema:2,pages},previous?.root);
@@ -119,11 +123,11 @@ export async function planIncremental(identity:SyncIdentity,vault:VaultData,prev
 /** Fetch and authenticate every referenced object before exposing a restored checkpoint. */
 export async function restoreIncremental(identity:SyncIdentity,root:ObjectRef,
   fetch:(ref:ObjectRef)=>Promise<SealedObject>,cached?:SyncSnapshot):Promise<SyncSnapshot> {
-  const keys=new Map<ObjectKind,CryptoKey>();
+  const keys=new Map<ObjectKind,CryptoKey[]>();
   const raw=async<T>(r:ObjectRef):Promise<T>=>{
-    let key=keys.get(r.kind);
-    if(!key){key=await deriveObjectKey(identity.master,identity.uid,identity.vaultId,r.kind);keys.set(r.kind,key);}
-    return openObject<T>(await fetch(r),key,context(identity,r));
+    let readKeys=keys.get(r.kind);
+    if(!readKeys){readKeys=await deriveReadKeys(identity,r.kind);keys.set(r.kind,readKeys);}
+    return openSyncObject<T>(await fetch(r),readKeys,context(identity,r));
   };
   const read=async<T>(r:ObjectRef):Promise<T>=>{
     const value=await raw<T & {__parolaParts?:number;parts?:ObjectRef[]}>(r);

@@ -408,6 +408,19 @@ export async function readIncrementalState(uid:string,vaultId:string):Promise<Se
   if(![uid,vaultId].every(x=>/^[a-zA-Z0-9_-]{1,128}$/.test(x)))throw new Error('SYNC_CONTEXT_INVALID');
   return (await transaction('readonly',s=>s.get(`incremental-state:${uid}:${vaultId}`)))??null;
 }
+export async function getOrCreateIncrementalDeviceKey(uid:string,deviceId:string):Promise<CryptoKeyPair> {
+  if(![uid,deviceId].every(x=>/^[a-zA-Z0-9_-]{1,128}$/.test(x)))throw Error('DEVICE_CONTEXT');
+  const name=`incremental-device-key:${uid}:${deviceId}`;
+  const existing=await transaction('readonly',s=>s.get(name)) as CryptoKeyPair|undefined;
+  if(existing)return existing;
+  const generated=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']) as CryptoKeyPair;
+  const db=await connect();
+  try{return await new Promise<CryptoKeyPair>((resolve,reject)=>{
+    const tx=durableTransaction(db),store=tx.objectStore(STORE),request=store.get(name);let result:CryptoKeyPair;
+    request.onsuccess=()=>{result=request.result??generated;if(!request.result)store.put(generated,name);};
+    tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(tx.error??Error('DEVICE_STORAGE'));tx.onerror=()=>reject(tx.error??Error('DEVICE_STORAGE'));
+  });}finally{db.close();}
+}
 export async function writeIncrementalState(uid:string,vaultId:string,state:SealedObject,expected:string|null):Promise<void> {
   if(![uid,vaultId].every(x=>/^[a-zA-Z0-9_-]{1,128}$/.test(x)) || state.context.uid!==uid || state.context.vaultId!==vaultId ||
     state.context.kind!=='manifest' || state.context.objectId!=='local-state')throw new Error('SYNC_CONTEXT_INVALID');

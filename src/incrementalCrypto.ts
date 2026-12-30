@@ -52,3 +52,13 @@ export async function openObject<T>(sealed: SealedObject, key: CryptoKey, expect
   try { return JSON.parse(dec.decode(clear)) as T; }
   finally {new Uint8Array(clear).fill(0);}
 }
+
+/** Authenticate against the current key, then retained historical keys. */
+export async function openSyncObject<T>(sealed:SealedObject,keys:CryptoKey[],expected:ObjectContext):Promise<T> {
+  let failure:unknown;
+  for(const key of keys)try{return await openObject<T>(sealed,key,expected);}catch(error){failure=error;}
+  throw failure??Error('SYNC_KEY_REQUIRED');
+}
+export async function deriveReadKeys(identity:{uid:string;vaultId:string;master:CryptoKey;previousMasters?:CryptoKey[]},kind:ObjectKind):Promise<CryptoKey[]> {
+  return Promise.all([identity.master,...(identity.previousMasters??[])].map(master=>deriveObjectKey(master,identity.uid,identity.vaultId,kind)));
+}

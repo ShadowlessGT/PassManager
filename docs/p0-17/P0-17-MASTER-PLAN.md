@@ -1,15 +1,21 @@
 # P0.17 Arbeitsstand
 
-Ausgangspunkt `9f3a707`, Branch `main`. Die produktive V40 bleibt unverändert. P0.17 ist ein lokaler Qualifizierungsstand mit ausschließlich im Entwicklungsmodus und für Demo-Emulatorprojekte zugänglichem Labor.
+Ausgangspunkt `b50d94f`, Branch `main`. V40 bleibt der Standard. V41 ist ein lokal zu bauender Kandidat mit expliziter Build-Freigabe und serverseitiger Kontofreigabe. Es wurden keine produktiven Firebase-Änderungen, Veröffentlichungen oder Samsung-Installationen ausgeführt.
 
-## Erledigt
+## Lokal umgesetzt
 
-- Architekturvergleich, verschlüsselte Revisionen, paginierte Manifeste und separate Anhangsobjekte.
-- Lokaler Drei-Wege-Merge, explizite Konfliktentscheidungen, bestätigte Löschabsicht und Einzelabgleich.
-- Persistierbarer verschlüsselter Synchronisierungszustand und wiederholbare Upload-Pläne.
-- Lokale Firestore-Regeln, serverseitige Aktivierung und kontobezogene Freigaben vorbereitet.
-- Unit-, Firestore-Emulator- und lokale Größen-/Laufzeitmessungen durchgeführt.
+- Verschlüsselte Revisionen, Manifestseiten, wiederverwendete Anhänge, Löschabsichten und Drei-Wege-Merge.
+- Dauerhafte verschlüsselte Upload-Pläne, Wiederaufnahme und explizite Konfliktentscheidungen.
+- Einzelabgleich, automatischer Restabgleich, historische Exporte und geschützte Legacy-Archive.
+- Rotation von Master-Passwort und Datenschlüssel mit vollständiger Neuverschlüsselung des aktuellen Stands und rückwärts lesbarer Schlüsselhistorie.
+- Konservative automatische Bereinigung mit Server-Lease und Epochenschutz gemäß `P0-17-GC-RETENTION.md`.
+- Kontobezogene Aktivierung, UID-Isolation und gesperrte alte Cloud-Schreibpfade.
+- Lokaler V41-Build und getrennte Signaturprüfung.
 
-## Offen
+## Nachweise
 
-Vollständige Browser-/Android-Qualifizierung des Labors, geräteübergreifender Schlüsselwechsel, belastbare Wiederaufnahme nach zwischenzeitlich verändertem lokalem oder entferntem Stand, sichere Garbage Collection, Ressourcen- und Missbrauchsgrenzen sowie unabhängige Prüfung. Die reguläre Oberfläche nutzt P0.16. Keine Freigabe für V41 oder produktive Migration.
+Die [Testmatrix](P0-17-TEST-MATRIX.md) enthält die tatsächlich ausgeführten Prüfungen. Die Browser- und Android-Labore verwenden ausschließlich Demo-Emulatoren. Der Android-Upgrade-Test simuliert alte Versionscodes mit Debug-APKs des aktuellen Quellstands. Kosten und Messgrenzen stehen in `P0-17-CLOUD-COSTS.md` und `P0-17-PERFORMANCE-BENCHMARKS.md`.
+
+## Grenzen
+
+Bestätigte Historie bleibt vollständig erhalten und wächst weiter. Physische Stromausfall- und OTA-Feldtests, unabhängige Sicherheitsprüfung und reale Cloud-Kostenmessung bleiben offen. Vor einer produktiven Einführung sind die dokumentierten Risiken und die Aufbewahrungsstrategie freizugeben. Ein lokaler Kandidat ist keine Veröffentlichungsfreigabe.

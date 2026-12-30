@@ -7,6 +7,11 @@ service cloud.firestore {
     }
     function incrementalActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/incrementalHeads/current); }
     function incrementalAllowed(uid) { return get(/databases/$(database)/documents/incrementalAccess/$(uid)).data.state == 'enabled'; }
+    function incrementalGcUnlocked(uid) {
+      return !exists(/databases/$(database)/documents/incrementalGcLocks/$(uid)) ||
+        get(/databases/$(database)/documents/incrementalGcLocks/$(uid)).data.expiresAtMs <= request.time.toMillis();
+    }
+    match /incrementalGcLocks/{uid} { allow read, write: if false; }
     function syncId(v) { return v is string && v.matches('^[a-zA-Z0-9_-]{1,128}$'); }
     function chunkActive(uid) { return exists(/databases/$(database)/documents/vaults/$(uid)/chunkHeads/current); }
     function validRootVersion(uid) {
@@ -151,13 +156,20 @@ service cloud.firestore {
     }
     // P0.17 is dormant until a server administrator grants the individual account.
     match /incrementalAccess/{uid} { allow read: if owner(uid); allow write: if false; }
+    match /vaults/{uid}/incrementalDevices/{deviceId} { allow read: if owner(uid); allow write: if false; }
     match /vaults/{uid}/incrementalHeads/{head} { allow read: if owner(uid); allow write: if false; }
     match /vaults/{uid}/incrementalCommits/{revision} { allow read: if owner(uid); allow write: if false; }
     match /vaults/{uid}/incrementalKeys/{keyId} {
       allow read: if owner(uid);
-      allow create: if owner(uid) && incrementalAllowed(uid) && syncId(keyId)
-        && request.resource.data.keys().hasOnly(['format','uid','vaultId','keyId','wrappingSalt','nonce','ciphertext'])
-        && request.resource.data.format == 1 && request.resource.data.uid == uid
+        allow create: if owner(uid) && incrementalAllowed(uid) && incrementalGcUnlocked(uid) && syncId(keyId)
+          && request.resource.data.keys().hasOnly(['format','uid','vaultId','keyId','wrappingSalt','nonce','ciphertext','previous'])
+          && ((request.resource.data.format == 1 && !request.resource.data.keys().hasAny(['previous'])) ||
+            (request.resource.data.format == 2 && request.resource.data.previous is map
+              && request.resource.data.previous.keys().hasOnly(['keyId','nonce','ciphertext'])
+              && syncId(request.resource.data.previous.keyId) && request.resource.data.previous.keyId != keyId
+              && request.resource.data.previous.nonce is string && request.resource.data.previous.nonce.size() == 16
+              && request.resource.data.previous.ciphertext is string && request.resource.data.previous.ciphertext.size() == 64))
+          && request.resource.data.uid == uid
         && syncId(request.resource.data.vaultId) && request.resource.data.keyId == keyId
         && request.resource.data.wrappingSalt is string && request.resource.data.wrappingSalt.size() == 24
         && request.resource.data.nonce is string && request.resource.data.nonce.size() == 16
@@ -166,7 +178,7 @@ service cloud.firestore {
     }
     match /vaults/{uid}/incrementalObjects/{revision} {
       allow read: if owner(uid);
-      allow create: if owner(uid) && incrementalAllowed(uid) && syncId(revision)
+      allow create: if owner(uid) && incrementalAllowed(uid) && incrementalGcUnlocked(uid) && syncId(revision)
         && request.resource.data.keys().hasOnly(['format','context','nonce','ciphertext'])
         && request.resource.data.format == 1
         && request.resource.data.context.keys().hasOnly(['uid','vaultId','kind','objectId','revision','parents'])

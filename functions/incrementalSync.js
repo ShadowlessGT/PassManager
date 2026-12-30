@@ -1,4 +1,5 @@
 'use strict';
+const {verifyDevice}=require('./incrementalDevice');
 const id=v=>typeof v==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(v);
 const kinds=['entry','category','attachment','settings','manifest','fragment'];
 function validRef(r) {
@@ -9,7 +10,8 @@ function validRef(r) {
 function validateCommit(data) {
   if(!data || !id(data.uid) || !id(data.vaultId) || !id(data.deviceId) || !id(data.keyId) || !validRef(data.root)
     || data.root.kind!=='manifest' || data.root.objectId!=='root'
-    || !(data.expected===null || id(data.expected)) || !(data.baseline===null || typeof data.baseline==='string' && data.baseline.length<=128))throw Error('INVALID');
+    || !(data.expected===null || id(data.expected)) || !(data.baseline===null || typeof data.baseline==='string' && data.baseline.length<=128)
+    || !(data.gcEpoch===undefined || Number.isSafeInteger(data.gcEpoch) && data.gcEpoch>=0))throw Error('INVALID');
 }
 /** Admin transaction is the only activation path. Ciphertext semantics remain a client responsibility. */
 async function activateIncremental(store,uid,data,stamp) {
@@ -21,8 +23,10 @@ async function activateIncremental(store,uid,data,stamp) {
   const commit=base.collection('incrementalCommits').doc(data.root.revision);
   return store.runTransaction(async tx=>{
     const key=base.collection('incrementalKeys').doc(data.keyId);
-    const [grant,h,r,c,chunk,legacy,k]=await Promise.all([access,head,root,commit,base.collection('chunkHeads').doc('current'),base,key].map(x=>tx.get(x)));
+    const [grant,h,r,c,chunk,legacy,k,lock,device]=await Promise.all([access,head,root,commit,base.collection('chunkHeads').doc('current'),base,key,store.doc('incrementalGcLocks/'+uid),base.collection('incrementalDevices').doc(data.deviceId)].map(x=>tx.get(x)));
     if(!grant.exists || grant.data().state!=='enabled')throw Error('FROZEN');
+    verifyDevice('activate',uid,data,device);
+    if((grant.data().gcEpoch??0)!==(data.gcEpoch??0) || (lock.exists && lock.data().expiresAtMs>Date.now()))throw Error('GC_EPOCH_CHANGED');
     const current=h.exists?h.data():null;
     if(current?.root.revision===data.root.revision && c.exists)return {sequence:current.sequence};
     if((current?.root.revision??null)!==data.expected || (current && (current.vaultId!==data.vaultId || current.keyId!==data.keyId)))throw Error('CONFLICT');
@@ -41,14 +45,32 @@ async function activateIncremental(store,uid,data,stamp) {
   });
 }
 async function rotateWrappingKey(store,uid,data,stamp) {
-  if(!data || ![uid,data.vaultId,data.expectedKeyId,data.keyId,data.expectedRoot].every(id) || data.keyId===data.expectedKeyId)throw Error('INVALID');
+  const requireDataRotation=true;
+  if(!data || ![uid,data.vaultId,data.expectedKeyId,data.keyId,data.expectedRoot,data.deviceId].every(id) || data.keyId===data.expectedKeyId)throw Error('INVALID');
+  if(requireDataRotation && (!validRef(data.root) || data.root.kind!=='manifest' || data.root.objectId!=='root' ||
+    !Number.isSafeInteger(data.gcEpoch) || data.gcEpoch<0))throw Error('INVALID');
   const base=store.doc('vaults/'+uid),head=base.collection('incrementalHeads').doc('current');
   return store.runTransaction(async tx=>{
-    const [grant,h,k]=await Promise.all([store.doc('incrementalAccess/'+uid),head,base.collection('incrementalKeys').doc(data.keyId)].map(x=>tx.get(x)));
+    const refs=[store.doc('incrementalAccess/'+uid),head,base.collection('incrementalKeys').doc(data.keyId),store.doc('incrementalGcLocks/'+uid)];
+    if(requireDataRotation)refs.push(base.collection('incrementalObjects').doc(data.root.revision),base.collection('incrementalCommits').doc(data.root.revision));
+    refs.push(base.collection('incrementalDevices').doc(data.deviceId));
+    const [grant,h,k,lock,root,commit,device]=await Promise.all(refs.map(x=>tx.get(x)));
+    if(lock.exists && lock.data().expiresAtMs>Date.now())throw Error('GC_LOCKED');
     if(!grant.exists || grant.data().state!=='enabled' || !h.exists || !k.exists)throw Error('FROZEN');
+    verifyDevice('rotate',uid,data,device);
     const old=h.data(),key=k.data();
     if(old.vaultId!==data.vaultId || old.keyId!==data.expectedKeyId || old.root.revision!==data.expectedRoot ||
       key.uid!==uid || key.vaultId!==data.vaultId || key.keyId!==data.keyId)throw Error('CONFLICT');
+    if(requireDataRotation && (key.format!==2 || key.previous?.keyId!==data.expectedKeyId))throw Error('KEY_CHAIN_REQUIRED');
+    if(requireDataRotation) {
+      const c=root?.data()?.context;
+      if((grant.data().gcEpoch??0)!==data.gcEpoch || !root?.exists || commit?.exists || !c || c.uid!==uid || c.vaultId!==data.vaultId ||
+        JSON.stringify([c.kind,c.objectId,c.revision,c.parents])!==JSON.stringify([data.root.kind,data.root.objectId,data.root.revision,data.root.parents]) ||
+        !c.parents.includes(old.root.revision))throw Error('INVALID_ROOT');
+      const next={vaultId:data.vaultId,keyId:data.keyId,root:data.root,sequence:old.sequence+1,deviceId:data.deviceId};
+      tx.create(base.collection('incrementalCommits').doc(data.root.revision),{...next,createdAt:stamp()});
+      tx.set(head,{...next,updatedAt:stamp()});return {keyId:data.keyId,sequence:next.sequence};
+    }
     tx.update(head,{keyId:data.keyId,updatedAt:stamp()});return {keyId:data.keyId};
   });
 }

@@ -13,6 +13,30 @@ const {pruneChunkGeneration}=require('./chunkRetention');
 const {cleanupOwnChunkStaging}=require('./chunkStagingCleanup');
 const {requireCurrentMigrationAdmin,validateUid,validateChange,changeCloudFormatAccess}=require('./cloudFormatAccess');
 const {activateIncremental,rotateWrappingKey}=require('./incrementalSync');
+const incrementalGc=require('./incrementalGc');
+const incrementalDevice=require('./incrementalDevice');
+exports.revokeIncrementalDevice=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  try{return await incrementalDevice.revokeDevice(store,request.auth.uid,request.data?.deviceId,()=>FieldValue.serverTimestamp(),request.auth.token.auth_time);}
+  catch{throw new HttpsError('failed-precondition','Gerät nicht gesperrt. Bitte erneut anmelden.');}
+});
+exports.registerIncrementalDevice=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  try{return await incrementalDevice.registerDevice(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp(),request.auth.token.auth_time);}
+  catch{throw new HttpsError('failed-precondition','Gerät nicht freigegeben. Bitte erneut anmelden.');}
+});
+exports.incrementalGarbageCollection=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:120},async request=>{
+  const uid=request.auth?.uid;
+  if(!uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  const {action,token,after,ids}=request.data??{};
+  try {
+    if(action==='begin')return await incrementalGc.beginGc(store,uid);
+    if(action==='scan')return await incrementalGc.scanGc(store,uid,token,after??null);
+    if(action==='delete')return await incrementalGc.deleteGc(store,uid,token,ids);
+    if(action==='end')return await incrementalGc.endGc(store,uid,token);
+  } catch {throw new HttpsError('failed-precondition','Bereinigung nicht bestätigt.');}
+  throw new HttpsError('invalid-argument','Unbekannte Aktion.');
+});
 exports.activateIncrementalSync=onCall({region:'europe-west3',maxInstances:2},async request=>{
   if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
   try{return await activateIncremental(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp());}
@@ -20,7 +44,12 @@ exports.activateIncrementalSync=onCall({region:'europe-west3',maxInstances:2},as
 });
 exports.rotateIncrementalWrappingKey=onCall({region:'europe-west3',maxInstances:2},async request=>{
   if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
-  try{return await rotateWrappingKey(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp());}
+  try{return await rotateWrappingKey(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp(),true);}
+  catch{throw new HttpsError('failed-precondition','Schlüsselwechsel nicht bestätigt.');}
+});
+exports.rotateIncrementalDataKey=onCall({region:'europe-west3',maxInstances:2},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
+  try{return await rotateWrappingKey(store,request.auth.uid,request.data,()=>FieldValue.serverTimestamp(),true);}
   catch{throw new HttpsError('failed-precondition','Schlüsselwechsel nicht bestätigt.');}
 });
 // Expose old backups only as explicitly historical data to the authenticated owner.
@@ -43,7 +72,7 @@ exports.setIncrementalAccess=onCall({region:'europe-west3',maxInstances:2},async
   try {return await store.runTransaction(async tx=>{
     const ref=store.doc('incrementalAccess/'+uid),old=await tx.get(ref),revision=old.exists?old.data().revision:0;
     if(revision!==expectedRevision)throw Error('CONFLICT');
-    const next={state,revision:revision+1,actor,updatedAt:FieldValue.serverTimestamp()};
+    const next={state,revision:revision+1,gcEpoch:old.exists?(old.data().gcEpoch??0):0,actor,updatedAt:FieldValue.serverTimestamp()};
     tx.set(ref,next);tx.create(ref.collection('audit').doc(),next);return {state,revision:revision+1};
   });}catch {throw new HttpsError('failed-precondition','Access change not confirmed.');}
 });

@@ -18,6 +18,7 @@
 mono_crash.*
 
 # Build results
+/dist-p017-v41/
 [Dd]ebug/
 !android/app/src/debug/
 [Dd]ebugPublic/
