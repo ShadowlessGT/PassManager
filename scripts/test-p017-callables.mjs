@@ -34,6 +34,10 @@ try {
     return async(action,data)=>sign('sha256',payload(action,who.uid,data),{key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
   }
   const operator=await login('operator'),owner=await login('owner'),other=await login('other');
+  const adminDb=require('firebase-admin/firestore').getFirestore(admin);
+  await adminDb.doc('incrementalAccess/'+other.uid).set({state:'frozen',revision:1});
+  for(const name of ['cleanupOwnChunkStaging','pruneOwnChunkGeneration'])
+    await assert.rejects(httpsCallable(other.functions,name)({uid:other.uid}),e=>e.code==='functions/failed-precondition');
   const grant=(who,data)=>httpsCallable(who.functions,'setIncrementalAccess')(data);
   const change={uid:owner.uid,state:'enabled',expectedRevision:0};
   await assert.rejects(grant(owner,change));await assert.rejects(grant(other,change));
@@ -104,7 +108,6 @@ try {
   await gc({action:'end',token:lease.token});
   // Advance only the isolated server helper's test clock to exercise 30-day retention.
   const {beginGc,scanGc,deleteGc,endGc}=require('../functions/incrementalGc.js');
-  const adminDb=require('firebase-admin/firestore').getFirestore(admin);
   const changed=structuredClone(vault);changed.entries[0].notes='synthetic orphan';
   const abandoned=await planIncremental(identity,changed,plan.snapshot);
   const orphan=abandoned.objects.find(o=>o.context.kind==='entry');await transport.stage(orphan);

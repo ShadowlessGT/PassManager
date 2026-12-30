@@ -99,17 +99,25 @@ exports.setCloudFormatAccess=onCall({region:'europe-west3',maxInstances:2},async
   try {return await changeCloudFormatAccess(store,actor,request.data,()=>FieldValue.serverTimestamp());}
   catch {throw new HttpsError('failed-precondition','Access change not confirmed. Refresh the revision.');}
 });
+async function requireLegacyCleanupAllowed(uid) {
+  const [head,access]=await Promise.all([
+    store.doc('vaults/'+uid+'/incrementalHeads/current').get(),
+    store.doc('incrementalAccess/'+uid).get()
+  ]);
+  if(head.exists || access.data()?.state==='frozen')
+    throw new HttpsError('failed-precondition','Historical backups are protected.');
+}
 exports.cleanupOwnChunkStaging=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:120},async request=>{
   const uid=requireUser(request);
   if(request.data?.uid!==uid)throw new HttpsError('permission-denied','Konto wurde gewechselt.');
-  if((await store.doc('vaults/'+uid+'/incrementalHeads/current').get()).exists)throw new HttpsError('failed-precondition','Historical backups are protected.');
+  await requireLegacyCleanupAllowed(uid);
   try{return await cleanupOwnChunkStaging(store,uid);}
   catch{throw new HttpsError('failed-precondition','Zwischenstände konnten nicht sicher bereinigt werden.');}
 });
 // Disabled in clients until this callable and matching rules are deployed.
 exports.pruneOwnChunkGeneration=onCall({region:'europe-west3',maxInstances:2,timeoutSeconds:300},async request=>{
   if(!request.auth?.uid)throw new HttpsError('unauthenticated','Bitte anmelden.');
-  if((await store.doc('vaults/'+request.auth.uid+'/incrementalHeads/current').get()).exists)throw new HttpsError('failed-precondition','Historical backups are protected.');
+  await requireLegacyCleanupAllowed(request.auth.uid);
   try {return await pruneChunkGeneration(store,request.auth.uid,request.data);}
   catch {throw new HttpsError('failed-precondition','Bereinigung konnte nicht sicher bestätigt werden.');}
 });
