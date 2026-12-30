@@ -20,8 +20,8 @@ try{
   writeFileSync(join(dir,'index.html'),'<!doctype html><meta charset="utf-8"><div id="root"></div><script type="module" src="/scripts/fixtures/p016-cloud-e2e.tsx"></script>');
   const emulatorPlugin={name:'p016-emulator-only',enforce:'pre',transform(source,id){
     if(!id.replaceAll('\\','/').endsWith('/src/cloud.ts'))return;
-    const anchor='const db = app ? getFirestore(app) : null;';
-    if(!source.includes(anchor))throw Error('Cloud emulator hook no longer matches');
+    const anchor=source.match(/^const db = .*;$/m)?.[0];
+    if(!anchor || !anchor.includes('getFirestore(app)'))throw Error('Cloud emulator hook no longer matches');
     return `import {disableNetwork,enableNetwork} from 'firebase/firestore';
 `+source.replace(anchor,anchor+`
 if(!auth || !db) throw Error('Missing emulator configuration');

@@ -7,7 +7,10 @@ import type {SyncKeyEnvelope} from './incrementalKeyring';
 import {incrementalDeviceSigner,type DeviceSigner} from './incrementalDevice';
 
 export type IncrementalHead={vaultId:string;keyId:string;root:ObjectRef;sequence:number;deviceId:string};
+export type SyncProgress={phase:'upload'|'verify'|'activate'|'confirmed';done:number;total:number;
+  entries:number;attachments:number;ciphertextChars:number};
 export interface IncrementalTransport {
+  report?:(progress:SyncProgress)=>void;
   head():Promise<IncrementalHead|null>;
   fetch(ref:ObjectRef):Promise<SealedObject>;
   fetchRevision(revision:string):Promise<SealedObject>;

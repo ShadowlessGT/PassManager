@@ -46,6 +46,8 @@ async function login(create:boolean){
   fill(q('input[placeholder="Passwort deines Parola-Kontos"]'),accountPassword);
   click(button(create?'Konto erstellen':'Anmelden'));
   await wait(()=>cloudUid() && button('Abmelden'),'authenticated');
+  click(button('Cloud und Synchronisierung'));
+  await wait(()=>button('Jetzt sichern') || button('Cloud-Sicherungshistorie laden'),'cloud settings');
 }
 async function add(title:string){
   click(button('Tresor'));

@@ -87,10 +87,14 @@ import { biometricIsEnabled, deviceUnlockSupported, disableDeviceUnlock, enableD
 import { cloudConfigured, cloudDeleteAccount, cloudDownload, cloudGenerations, cloudChunkHistoryPage, loadCloudGeneration, cloudPrune, cloudEmail, cloudUid, cloudSignIn, cloudSignInWithGoogle, cloudHasGoogleProvider, cloudSignOut, cloudUpload, cloudNeedsChunkMigration, confirmChunkCloudCompatibility, checkCloudUploadCapacity, cloudAccountFormat, onCloudEmailChange } from './cloud';
 import type {CloudFormatMode} from './cloudFormatPolicy';
 import { googleSignInErrorText } from './googleAuthError';
-import {incrementalLabEnabled} from './cloud';
+import {incrementalLabEnabled,cloudIncrementalStatus} from './cloud';
 import {incrementalLabOwns} from './incrementalLab';
 import IncrementalLabPanel from './IncrementalLabPanel';
 import {sameValue} from './incrementalMerge';
+import {SETTINGS_PAGES,pageName,searchSettings,type SettingsPage,type SettingId} from './settingsCatalog';
+import {SettingInfo} from './SettingInfo';
+import {AboutParola} from './AboutParola';
+import {Capacitor} from '@capacitor/core';
 
 type Tab = 'vault' | 'favorites' | 'categories' | 'people' | 'insights' | 'settings' | 'account' | 'archive';
 const NAV: { id: Tab; label: string; icon: typeof KeyRound }[] = [
@@ -396,6 +400,27 @@ export default function App() {
   const [deviceSupported, setDeviceSupported] = useState(false);
   const [deviceEnabled, setDeviceEnabled] = useState(false);
   const [tab, setTab] = useState<Tab>('vault');
+  const [nativeVersion,setNativeVersion]=useState({name:import.meta.env.VITE_PAROLA_BUILD_VERSION||packageJson.version,code:import.meta.env.VITE_PAROLA_BUILD_CODE||'Web'});
+  useEffect(()=>{if(Capacitor.isNativePlatform())void NativeApp.getInfo().then(info=>setNativeVersion({name:info.version,code:info.build})).catch(()=>{});},[]);
+  const [settingsPage,setSettingsPage]=useState<SettingsPage|null>(null);
+  const [settingsSearch,setSettingsSearch]=useState('');
+  const [settingTarget,setSettingTarget]=useState<SettingId|null>(null);
+  const settingsLang=currentLanguage(),infoEnglish=settingsLang!=='de';
+  const openSettings=(page:SettingsPage|null,target:SettingId|null=null)=>{
+    if(page==='account'){setTab('account');setSettingsPage(null);}
+    else {setTab('settings');setSettingsPage(page);}
+    setSettingsSearch('');setSettingTarget(target);
+  };
+  useBackLayer(()=>openSettings(null),tab==='settings'&&settingsPage!==null,2);
+  useEffect(()=>{
+    if(!settingTarget)return;
+    const timer=window.setTimeout(()=>{
+      const node=document.getElementById('setting-'+settingTarget);
+      if(node){node.scrollIntoView({block:'center',behavior:'smooth'});node.focus({preventScroll:true});}
+      setSettingTarget(null);
+    },100);
+    return ()=>window.clearTimeout(timer);
+  },[settingTarget,settingsPage,tab]);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [personFilter, setPersonFilter] = useState<string | null>(null);
@@ -411,6 +436,7 @@ export default function App() {
   const [cloudAccountUid,setCloudAccountUid] = useState<string|null>(cloudUid());
   const [cloudAuthReady,setCloudAuthReady] = useState(!cloudConfigured);
   const [cloudFormat,setCloudFormat]=useState<{uid:string;mode:CloudFormatMode}|null>(null);
+  const [syncFormat,setSyncFormat]=useState<{uid:string;state:'active'|'available'|'not-authorized'|'unknown'}|null>(null);
   const [formatCheckVersion,setFormatCheckVersion]=useState(0);
   const [licenseState,setLicenseState] = useState<{uid:string;grant:LicenseStatus}|null>(null);
   const [licenseChecking,setLicenseChecking] = useState(true);
@@ -455,13 +481,17 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(()=>{
     setCloudFormat(null);
-    if(!cloudAccountUid || tab!=='account')return;
+    setSyncFormat(null);
+    if(!cloudAccountUid || !(tab==='account'||(tab==='settings'&&settingsPage==='cloud')))return;
     let active=true;
     void cloudAccountFormat(cloudAccountUid).then(mode=>{
       if(active)setCloudFormat({uid:cloudAccountUid,mode});
     }).catch(()=>{/* Unknown status must never imply permission to migrate. */});
+    if(incrementalLabEnabled)void cloudIncrementalStatus(cloudAccountUid).then(state=>{
+      if(active)setSyncFormat({uid:cloudAccountUid,state});
+    }).catch(()=>{if(active)setSyncFormat({uid:cloudAccountUid,state:'unknown'});});
     return ()=>{active=false;};
-  },[cloudAccountUid,tab,formatCheckVersion]);
+  },[cloudAccountUid,tab,settingsPage,formatCheckVersion]);
   const dataRef = useRef<VaultData | null>(null);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const persistedEnvelope = useRef<EncryptedEnvelope|null>(null);
@@ -1226,6 +1256,11 @@ export default function App() {
   async function enableAutomaticCloud() {
     if(cloudBusy)return;
     const uid=cloudUid(); if(!uid)return;
+    if(incrementalLabOwns(uid)){
+      try{setCloudConsent(uid,true);setBackupStatusVersion(v=>v+1);setNotice('Automatische Synchronisierung aktiviert.');}
+      catch{setNotice('Einstellung konnte nicht gespeichert werden.');}
+      return;
+    }
     setCloudBusy(true);setCloudErrorSection('backup');setCloudError('');
     try {
       await writes.current;
@@ -1485,12 +1520,6 @@ export default function App() {
   return (
     <div className={(simple ? 'app-shell simple-ui text-' + preferences.textSize : 'app-shell expert-ui')+
       (tab==='vault'?' vault-landing':'')}>
-      {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='account'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
-        rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
-        autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
-        onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);setTab('account');}}
-        getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return dataRef.current;}}
-        replaceLocal={async(expected,next,uid)=>{await mutateVault(current=>{if(!sameValue(current,expected))throw new Error('Tresor geändert.');return next;},undefined,uid);}}/>}
       <div className="app-content">
         <header className="topbar">
           <button type="button" className="brand-line recommend-brand" aria-label={recommendLabel} title={recommendLabel} onClick={() => setShowRecommend(true)}><span className="brand-icon"><img src="/parola-icon.png" alt="" /></span><span><strong>Passwort Manager: <span>Parola</span></strong><small>SHADOWLESS STUDIOS</small></span></button>
@@ -1612,8 +1641,8 @@ export default function App() {
             </div>
           </>}
 
-          {tab === 'account' && <div className="settings-layout account-layout">
-            <section className="settings-card account-identity">
+          {(tab === 'account'||(tab==='settings'&&settingsPage==='cloud')) && <div className="settings-layout account-layout" data-settings-detail={tab==='settings'?'cloud':undefined}>{tab==='account'&&<>
+            <section id="setting-account" tabIndex={-1} className="settings-card account-identity">
               <div className="settings-heading"><span className="settings-icon"><UserRound size={23}/></span><div><h2>Mein Parola-Konto</h2><p>Ein Konto für Ultra, Geschenkcodes und Cloud-Sicherungen.</p></div></div>
               {!cloudConfigured ? <p className="settings-note">Kontofunktionen sind in dieser Version nicht verfügbar.</p> : !cloudAuthReady ? <p className="settings-note" role="status">Gespeicherte Anmeldung wird wiederhergestellt …</p> : cloudAccountUid ? <>
                 <div className="account-profile"><div className="account-profile-avatar"><UserRound size={25}/></div><div><strong>{cloudUser||'Angemeldet'}</strong><small>{ultra?'Parola Ultra aktiv':licenseChecking?'Lizenz wird geprüft …':licenseState?.uid===cloudAccountUid?'Parola Free':'Lizenzstatus derzeit nicht verfügbar'}</small>{licenseState?.grant.cached&&ultra&&<small>Zuletzt bestätigte Lizenz · offline</small>}</div></div>
@@ -1629,9 +1658,12 @@ export default function App() {
               </div>}
               {cloudError&&cloudErrorSection==='account'&&<p className="error-box" role="alert">{cloudError}</p>}
             </section>
-            <LicensePanel key={cloudAccountUid??'signed-out'} accountUid={cloudAccountUid} grant={licenseState?.uid===cloudAccountUid?licenseState?.grant:undefined} checking={licenseChecking} onAccount={()=>window.scrollTo({top:0,behavior:'smooth'})}/>
-            <section className="settings-card">
-              <div className="settings-heading"><span className="settings-icon cloud"><Cloud size={22}/></span><div><h2>Sicherungen &amp; Gerätewechsel</h2><p>Wähle, wo und in welchem Format du sichern möchtest.</p></div></div>
+            <div id="setting-ultra" tabIndex={-1}><LicensePanel key={cloudAccountUid??'signed-out'} accountUid={cloudAccountUid} grant={licenseState?.uid===cloudAccountUid?licenseState?.grant:undefined} checking={licenseChecking} onAccount={()=>window.scrollTo({top:0,behavior:'smooth'})}/><SettingInfo name="ultra" english={infoEnglish}/></div>
+            <section className="settings-card"><button type="button" className="secondary-btn" onClick={()=>openSettings('cloud')}><Cloud size={18}/> {pageName('cloud',settingsLang)} <ChevronRight size={17}/></button></section>
+            </>}
+            {tab==='settings'&&<><button type="button" className="back-filter" onClick={()=>openSettings(null)}><ArrowLeft size={18}/> {infoEnglish?'All settings':'Alle Einstellungen'}</button>
+              <h2 className="settings-page-title">{pageName('cloud',settingsLang)}</h2><section id="setting-cloud" tabIndex={-1} className="settings-card">
+              <div className="settings-heading"><span className="settings-icon cloud"><Cloud size={22}/></span><div><h2>Sicherungen &amp; Gerätewechsel <SettingInfo name="cloud" english={infoEnglish}/></h2><p>Wähle, wo und in welchem Format du sichern möchtest.</p></div></div>
               {cloudAccountUid&&<div className="info-panel" data-status-version={backupStatusVersion}>
                 <div>
                   <p>Letzte verifizierte Cloud-Sicherung: {readCloudState(cloudAccountUid).savedAt
@@ -1641,7 +1673,7 @@ export default function App() {
                   {cloudPending&&cloudWait&&<p role="status">{cloudWait}</p>}
                   {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
                   <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled}
-                    disabled={cloudBusy}
+                    disabled={cloudBusy||(syncFormat?.state==='active'&&!incrementalLabOwns(cloudAccountUid))}
                     onChange={e=>{if(e.target.checked){void enableAutomaticCloud();return;}try{setCloudConsent(cloudAccountUid,false);setBackupStatusVersion(v=>v+1);}
                     catch{setNotice('Einstellung konnte nicht gespeichert werden.');}}}/>
                     Automatische Cloud-Sicherung einschließlich Bilder und Anhänge aktivieren</label>
@@ -1654,13 +1686,22 @@ export default function App() {
                   <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
                 </select></label>
                 {backupTarget==='cloud'?<>
-                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert. {cloudFormat?.uid===cloudAccountUid && cloudFormat?.mode==='chunked'?'Das segmentierte Format erlaubt bis zu 76.800.000 Base64-Zeichen Ciphertext.':'Das bisherige Dokumentformat erlaubt weniger als 900.000 Base64-Zeichen Ciphertext.'} Sichere bei Überschreitung zusätzlich als .parola-Datei.</p><p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
+                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong> <SettingInfo name="encryption" english={infoEnglish}/> <SettingInfo name="limit" english={infoEnglish}/><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert.</p>
+                    <p role="status">{syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='active'?'Aktiv: inkrementelle Synchronisierung. Es gilt kein einzelnes 900.000-Zeichen-Dokumentlimit.':
+                      syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='unknown'?'Cloud-Freigabe derzeit nicht bestätigt. Bitte Status erneut prüfen.':
+                      cloudFormat?.uid!==cloudAccountUid?'Cloud-Format noch nicht bestätigt.':
+                      cloudFormat.mode==='chunked'?'Segmentiertes Format: bis zu 76.800.000 Base64-Zeichen pro vollständiger Sicherung.':
+                      cloudFormat.mode==='read-only'?'Cloud-Format pausiert. Vorhandene Stände bleiben lesbar.':
+                      'Bisheriges Cloud-Format: weniger als 900.000 Base64-Zeichen pro Sicherung.'}</p>
+                    {syncFormat?.state==='available'&&<p>Neue Synchronisierung verfügbar. Vor der Aktivierung eine externe Sicherung prüfen und die Migration bestätigen.</p>}
+                    {syncFormat?.state==='not-authorized'&&<p>Neue Synchronisierung für dieses Konto noch nicht freigegeben.</p>}
+                    <p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
-                  {cloudAccountUid&&chunkedCloudEnabled&&<p className="settings-note">{cloudFormat?.uid!==cloudAccountUid?'Cloud-Formatstatus nicht bestätigt.':cloudFormat.mode==='chunked'?'Segmentiertes Format für dieses Konto freigegeben.':cloudFormat.mode==='read-only'?'Segmentierte Sicherung pausiert. Vorhandene Stände bleiben lesbar.':'Bisheriges Cloud-Format für dieses Konto.'} <button type="button" className="secondary-btn" onClick={()=>{setFormatCheckVersion(v=>v+1);cloudBlockedRevision.current=null;window.dispatchEvent(new Event('parola-cloud-queue'));}}>Status prüfen</button></p>}
-                  {cloudEstimate&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
+                  {cloudAccountUid&&(chunkedCloudEnabled||incrementalLabEnabled)&&<p className="settings-note"><button type="button" className="secondary-btn" onClick={()=>{setFormatCheckVersion(v=>v+1);cloudBlockedRevision.current=null;window.dispatchEvent(new Event('parola-cloud-queue'));}}>Status prüfen</button></p>}
+                  {cloudEstimate&&syncFormat?.state!=='active'&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
                     {!cloudEstimate.fits?' Die Cloud-Grenze ist überschritten.':` Geschätzte Infrastrukturkosten in Frankfurt etwa ${cloudEstimate.monthlyUsd.toLocaleString('de-DE',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4})} pro Monat bei 30 Änderungen und 50 gespeicherten Generationen.`}
                     {' '}Modell ohne Freikontingente, Steuern oder Rabatte. Tatsächliche Kosten können abweichen.</p>}
-                  <div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>
+                  {syncFormat?.state!=='active'&&<div className="cloud-buttons"><button className="primary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady||syncFormat?.state==='unknown'} onClick={()=>void uploadCloud()}><ArrowUpToLine size={18}/> Jetzt sichern</button><SettingInfo name="full" english={infoEnglish}/><button className="secondary-btn" disabled={cloudBusy||!cloudAccountUid||!cloudAuthReady} onClick={()=>void downloadCloud()}><ArrowDownToLine size={18}/> Sicherung laden</button></div>}
                   {cloudAccountUid&&<><button type="button" className="secondary-btn" disabled={cloudBusy} onClick={()=>void loadCloudHistory()}>Cloud-Sicherungshistorie laden</button>
                     {cloudHistory.length>0&&<label>Historischer Sicherungsstand<select value="" onChange={e=>selectCloudHistory(e.target.value)}>
                       <option value="">Stand auswählen</option>{cloudHistory.filter(x=>x.uid===cloudAccountUid).map(x=><option key={x.id} value={x.id}>{x.createdAt?new Date(x.createdAt).toLocaleString():'Datum unbekannt'} · {x.id.slice(0,8)}</option>)}
@@ -1678,8 +1719,8 @@ export default function App() {
               </div>
               {previousBackupAvailable&&<button type="button" className="outline-btn" disabled={cloudBusy} onClick={()=>void undoCloudRestore()}>Vorherigen lokalen Tresor zurückholen</button>}
               {cloudError&&cloudErrorSection==='backup'&&!restoreCandidate&&<p className="error-box" role="alert">{cloudError}</p>}
-            </section>
-            {cloudAccountUid&&<section className="settings-card"><details className="account-danger"><summary>Konto verwalten / löschen</summary>
+            </section></>}
+            {tab==='account'&&cloudAccountUid&&<section className="settings-card"><details className="account-danger"><summary>Konto verwalten / löschen</summary>
               <p className="settings-note">Löscht das Parola-Konto und die gespeicherten Cloud-Daten endgültig. Dein lokaler Tresor bleibt erhalten. Erneute Authentifizierung erforderlich.</p>
               {cloudHasGoogleProvider()?<p className="settings-note">Bestätigung über Google. Kein zusätzliches Kontopasswort erforderlich.</p>:<div className="cloud-login"><label>Kontopasswort<input type="password" autoComplete="current-password" value={cloudDeletePassword} onChange={e=>setCloudDeletePassword(e.target.value)}/></label></div>}
               <button type="button" className="danger-btn" disabled={cloudBusy||(!cloudDeletePassword&&!cloudHasGoogleProvider())} onClick={()=>void deleteFirebaseAccount()}>Konto und Cloud-Daten löschen</button>
@@ -1687,9 +1728,19 @@ export default function App() {
             </details></section>}
           </div>}
 
-          {tab === 'settings' && <div className="settings-layout">
-            <AutofillCapturePanel vault={data} onSave={saveEntry}/>
-            <section className="settings-card language-card">
+          {tab==='settings'&&settingsPage===null&&<div className="settings-home">
+            <label className="searchbox settings-search"><Search size={20}/><input type="search" aria-label={infoEnglish?'Search settings':'Einstellungen suchen'} placeholder={infoEnglish?'Search settings …':'Einstellungen suchen …'} value={settingsSearch} onChange={e=>setSettingsSearch(e.target.value)}/></label>
+            {settingsSearch.trim()?<div className="settings-links">{searchSettings(settingsSearch,settingsLang).map(item=><button key={item.id} type="button" onClick={()=>openSettings(item.page,item.id)}><span><strong>{infoEnglish?item.en:item.de}</strong><small>{pageName(item.page,settingsLang)}</small></span><ChevronRight size={18}/></button>)}
+              {!searchSettings(settingsSearch,settingsLang).length&&<p role="status">{infoEnglish?'No settings found.':'Keine Einstellungen gefunden.'}</p>}</div>:
+              <div className="settings-links">{SETTINGS_PAGES.map(page=><button type="button" key={page} data-settings-page={page} onClick={()=>openSettings(page)}><strong>{pageName(page,settingsLang)}</strong><ChevronRight size={18}/></button>)}</div>}
+            <small className="settings-version">Version {nativeVersion.name} ({nativeVersion.code})</small>
+          </div>}
+          {tab==='settings'&&settingsPage!==null&&settingsPage!=='cloud'&&<div className="settings-layout settings-detail" data-settings-detail={settingsPage}>
+            <button type="button" className="back-filter" onClick={()=>openSettings(null)}><ArrowLeft size={18}/> {infoEnglish?'All settings':'Alle Einstellungen'}</button>
+            <h2 className="settings-page-title">{pageName(settingsPage,settingsLang)}</h2>
+            {settingsPage==='security'&&<div id="setting-autofill" tabIndex={-1}><AutofillCapturePanel vault={data} onSave={saveEntry}/></div>}
+            {settingsPage==='display'&&<>
+            <section id="setting-language" tabIndex={-1} className="settings-card language-card">
               <div className="settings-heading">
                 <span className="settings-icon"><Globe2 size={22}/></span>
                 <div><h2>{t('ui.language')}</h2><p>{t('ui.languageHint')}</p></div>
@@ -1711,7 +1762,7 @@ export default function App() {
                   : 'Translations across the entire app are being completed. Some screens may still appear in German.'}
               </p>
             </section>
-            <section className="settings-card mode-card">
+            <section id="setting-display" tabIndex={-1} className="settings-card mode-card">
               <div className="settings-heading"><span className="settings-icon"><SlidersHorizontal size={22}/></span>
                 <div><h2>{t('ui.mode')}</h2><p>{t('ui.modeHint')}</p></div>
               </div>
@@ -1748,14 +1799,16 @@ export default function App() {
                 </div>
               </div>
             </section>
+            </>}
+            {settingsPage==='import'&&<>
             {!simple && <>
-            <section className="settings-card">
+            <section id="setting-import" tabIndex={-1} className="settings-card">
               <div className="settings-heading"><span className="settings-icon"><ArrowDownToLine size={22}/></span><div><h2>Passwörter importieren</h2><p>CSV und Excel (.xlsx) von anderen Passwort-Managern und Tabellen.</p></div></div>
               <p className="settings-note">Import ausschließlich auf diesem Gerät, keine Uploads. Vor dem Speichern werden Dubletten geprüft. Bitte unverschlüsselte Quelldatei nach dem Import sicher entfernen.</p>
               <button className="secondary-btn" type="button" onClick={() => setShowImporter(true)}><ArrowDownToLine size={17}/> Import-Assistent öffnen</button>
             </section>
             </>}
-            {simple && <section className="settings-card">
+            {simple && <section id="setting-import" tabIndex={-1} className="settings-card">
               <div className="settings-heading"><span className="settings-icon"><ArrowDownToLine size={22}/></span>
                 <div><h2>Passwörter aus anderer App importieren</h2>
                   <p>Google Passwortmanager, Password Safe, Bitwarden, KeePass, 1Password und viele weitere per CSV / Excel.</p></div></div>
@@ -1763,16 +1816,18 @@ export default function App() {
                 <ArrowDownToLine size={17}/> Import-Assistent öffnen
               </button>
             </section>}
-            <section className="settings-card">
+            <section id="setting-export" tabIndex={-1} className="settings-card">
               <div className="settings-heading"><span className="settings-icon"><ShieldCheck size={22}/></span>
-                <div><h2>Import, Export und Wiederherstellung</h2>
+                <div><h2>Import, Export und Wiederherstellung <SettingInfo name="transfer" english={infoEnglish}/></h2>
                   <p>Ein vollständiges verschlüsseltes .parola-Backup erstellen, importieren oder eine CSV für andere Apps exportieren.</p></div></div>
               <button className="primary-btn" type="button" onClick={() => setShowBackupPanel(true)}>
                 <ArrowUpToLine size={17}/> Backup und Export öffnen
               </button>
             </section>
-            <section className="settings-card">
-              <div className="settings-heading"><span className="settings-icon"><Fingerprint size={22}/></span><div><h2>Entsperrung</h2><p>Schütze deinen Tresor mit deinem Gerät.</p></div></div>
+            </>}
+            {settingsPage==='security'&&<>
+            <section id="setting-unlock" tabIndex={-1} className="settings-card">
+              <div className="settings-heading"><span className="settings-icon"><Fingerprint size={22}/></span><div><h2>Entsperrung <SettingInfo name="biometric" english={infoEnglish}/> <SettingInfo name="lock" english={infoEnglish}/></h2><p>Schütze deinen Tresor mit deinem Gerät.</p></div></div>
               <div className="settings-row"><div><strong>Biometrie und Gerätesperre</strong><small>Fingerabdruck, Gesichtserkennung, PIN oder Muster - beim App-Start automatisch</small></div><button type="button" disabled={!deviceSupported} className={deviceEnabled ? 'toggle active' : 'toggle'} aria-label="Geräteentsperrung umschalten" aria-pressed={deviceEnabled} onClick={() => void toggleDevice()}><span/></button></div>
               {!deviceSupported && <p className="settings-note">Diese Funktion ist in der installierten Android-App mit eingerichteter Gerätesperre verfügbar.</p>}
               {simple && <button type="button" className="quick-optional-action" aria-expanded={showAdvancedSecurity} onClick={() => setShowAdvancedSecurity(v => !v)}>{showAdvancedSecurity ? 'Weitere Sicherheitseinstellungen schließen' : 'Weitere Sicherheitseinstellungen'}</button>}
@@ -1794,12 +1849,12 @@ export default function App() {
               <button className="outline-btn" type="button" onClick={lockVault}><LogOut size={17}/> Tresor jetzt sperren</button>
             </section>
 
-            <StorageStatus revision={data} entryCount={entries.length}/>
+            <div id="setting-privacy" tabIndex={-1}><span id="setting-master" tabIndex={-1}/>
             <SecurityOptions preferences={preferences} onChange={next => {
               setPreferences(next);
             }}
               onChangeMaster={() => setShowMasterChange(true)}
-              onBackup={() => setShowBackupPanel(true)}/>
+              onBackup={() => setShowBackupPanel(true)}/></div>
 
 
 
@@ -1810,8 +1865,11 @@ export default function App() {
             </section>
 
             </>}
-            <section className="settings-card">
-              <div className="settings-heading"><div><h2>Automatische verschlüsselte Sicherungen</h2>
+            </>}
+            {settingsPage==='backup'&&<>
+            <div id="setting-storage" tabIndex={-1}><StorageStatus revision={data} entryCount={entries.length}/></div>
+            <section id="setting-backup" tabIndex={-1} className="settings-card">
+              <div className="settings-heading"><div><h2>Automatische verschlüsselte Sicherungen <SettingInfo name="local" english={infoEnglish}/></h2>
                 <p>Zusätzliche Wiederherstellungspunkte auf diesem Gerät.</p></div></div>
               <div className="settings-row"><div><strong>Automatisch sichern</strong>
                 <small>Nur bei Änderungen oder Entsperrung der App. Standardmäßig deaktiviert.</small></div>
@@ -1850,7 +1908,8 @@ export default function App() {
                   </div>
                 </div>)}</div>}
             </section>
-            <section className="settings-card">
+            </>}
+            {settingsPage==='display'&&<section className="settings-card">
               <div className="settings-heading"><div><h2>Darstellung und Symbole</h2>
                 <p>Persönliche Einstellungen ohne Änderungen an verschlüsselten Zugangsdaten.</p></div></div>
               <div className="setting-timeouts">
@@ -1882,23 +1941,28 @@ export default function App() {
                     setPreferences(old=>({...old,websiteIconsEnabled:!old.websiteIconsEnabled}));
                   }}><span/></button>
               </div>
-            </section>
-            <section className="settings-card">
+            </section>}
+            {settingsPage==='backup'&&<section id="setting-archive" tabIndex={-1} className="settings-card">
               <div className="settings-heading"><div><h2>Archiv und Papierkorb</h2><p>Einträge wiederherstellen oder gezielt dauerhaft löschen.</p></div></div>
               <button type="button" className="secondary-btn" onClick={()=>setTab('archive')}><Archive size={17}/> Archiv / Papierkorb öffnen</button>
-            </section>
-            <section className="settings-card">
+            </section>}
+            {settingsPage==='about'&&<section id="setting-about" tabIndex={-1} className="settings-card">
               <div className="settings-heading"><div><h2>Über Parola</h2><p>Versionsinformation und Änderungsübersicht</p></div></div>
-              <p className="settings-note">App-Version {packageJson.version} · Entwicklungsstand · Offline-first</p>
-              <details><summary>Neuigkeiten im Entwicklungsbranch</summary>
-                <p className="settings-note">Sicherheits-Dashboard, Statistik, verschlüsselte Sicherungen, Archiv und Datenmigration. Der direkte Password-Safe-Import und die neuen Sicherheitsfunktionen werden im internen Test geprüft.</p>
-              </details>
-            </section>
+              <AboutParola version={nativeVersion}/>
+            </section>}
           </div>}
+      {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='settings'&&settingsPage==='cloud'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
+        rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
+        autoAllowed={!!cloudAccountUid && readCloudState(cloudAccountUid).enabled}
+        onConnected={()=>{setFormatCheckVersion(v=>v+1);setBackupStatusVersion(v=>v+1);}}
+        onExportBackup={()=>exportVault('encrypted')}
+        onNotice={message=>setNotice(message)} onConflict={()=>{setSelectedId(null);openSettings('cloud','incremental');}}
+        getLocal={async()=>{await writes.current;if(!dataRef.current)throw new Error('Tresor gesperrt.');return dataRef.current;}}
+        replaceLocal={async(expected,next,uid)=>{await mutateVault(current=>{if(!sameValue(current,expected))throw new Error('Tresor geändert.');return next;},undefined,uid);}}/>}
         </main>
       </div>
 
-      <nav className="bottom-nav" aria-label="Hauptnavigation">{NAV.filter(item => !simple || ['vault','categories','settings','account'].includes(item.id)).map(item => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id || (simple&&item.id==='vault'&&['favorites','insights','people','archive'].includes(tab)) ? 'nav-item selected' : 'nav-item'} aria-label={t(NAV_TEXT[item.id])} aria-current={tab===item.id?'page':undefined} onClick={() => { setTab(item.id); setCategoryFilter(null); setPersonFilter(null); setQuery(''); }}><Icon size={21} strokeWidth={tab === item.id ? 2.5 : 1.8}/><span>{t(NAV_TEXT[item.id])}</span></button>; })}</nav>
+      <nav className="bottom-nav" aria-label="Hauptnavigation">{NAV.filter(item => !simple || ['vault','categories','settings','account'].includes(item.id)).map(item => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id || (simple&&item.id==='vault'&&['favorites','insights','people','archive'].includes(tab)) ? 'nav-item selected' : 'nav-item'} aria-label={t(NAV_TEXT[item.id])} aria-current={tab===item.id?'page':undefined} onClick={() => { if(item.id==='settings'){setSettingsPage(null);setSettingsSearch('');setSettingTarget(null);} setTab(item.id); setCategoryFilter(null); setPersonFilter(null); setQuery(''); }}><Icon size={21} strokeWidth={tab === item.id ? 2.5 : 1.8}/><span>{t(NAV_TEXT[item.id])}</span></button>; })}</nav>
 
       {selected && <VaultModal key={selected.id} className="overlay detail-overlay" label="Eintrag anzeigen" freezePage
         onClose={() => { setPreviewImage(null); setSelectedId(null); setReveal([]); setShowExtraDetails(false); }}>

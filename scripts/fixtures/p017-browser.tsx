@@ -11,6 +11,7 @@ import {incrementalTransport} from '../../src/incrementalTransport';
 import {restoreIncremental} from '../../src/incrementalVault';
 import {doc,getDocFromServer,disableNetwork} from 'firebase/firestore';
 import {sameValue} from '../../src/incrementalMerge';
+import {exportEncryptedBackup} from '../../src/vaultTransfer';
 
 const password='synthetic callable master only';
 const pause=(ms:number)=>new Promise(r=>setTimeout(r,ms));
@@ -102,18 +103,36 @@ function Fixture(){
           return sameValue((await restoreIncremental({uid,vaultId:marker.vaultId,...keys},h.root,r=>transport.fetch(r))).vault,current.current);});
         localStorage.removeItem('p017-scenario');stage('done');await report(true);return;
       }
-      await waitFor(()=>!!document.querySelector('input[type=password]'));
-      const field=document.querySelector('input[type=password]') as HTMLInputElement;
+      const connection=await incrementalLabConnection(uid);
+      if(!connection.head){
+        step='BACKUP_FILE';
+        await waitFor(()=>!!document.querySelector('.external-backup-check input[type=file]'));
+        const encrypted=await encryptVault(current.current!,key,salt);
+        const transfer=new DataTransfer();
+        transfer.items.add(new File([exportEncryptedBackup(encrypted)],'synthetic.parola',{type:'application/json'}));
+        const input=document.querySelector('.external-backup-check input[type=file]') as HTMLInputElement;
+        input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+        await waitFor(()=>!!document.querySelector('.external-backup-check input[type=password]'));
+        fill(document.querySelector('.external-backup-check input[type=password]') as HTMLInputElement,password);
+        await waitFor(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Datei lokal prüfen'&&!b.disabled));
+        click('Datei lokal prüfen');
+        await waitFor(()=>!!document.querySelector('.external-backup-check [role=status]')?.textContent?.includes('stimmen überein'));
+      }
+      step='CONNECT_UI';
+      await waitFor(()=>!![...document.querySelectorAll('label')].find(l=>l.textContent?.includes('Master-Passwort lokal')));
+      const field=[...document.querySelectorAll('label')].find(l=>l.textContent?.includes('Master-Passwort lokal'))!.querySelector('input')!;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,password);
       field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
       const checks=[...document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];checks[checks.length-1].click();
       await waitFor(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent==='Prüfen und verbinden');return !!b && !b.disabled;});
       click('Prüfen und verbinden');
       stage('connect');
+      step='CONNECT_SYNC';
       await waitFor(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Jetzt synchronisieren'));
       click('Synthetisch ändern');
       stage('change');
-      const connection=await incrementalLabConnection(uid),marker=labMarker(uid)!;
+      step='SYNC_RESTORE';
+      const marker=labMarker(uid)!;
       const wrapped=(await getDocFromServer(doc(connection.db,'vaults',uid,'incrementalKeys',marker.keyId))).data() as SyncKeyEnvelope;
       const master=await unwrapSyncKey(wrapped,key,uid,marker.vaultId,marker.keyId);
       const transport=incrementalTransport(connection.db,connection.functions,uid,marker.vaultId,'browser-test',marker.keyId,cloudUid);

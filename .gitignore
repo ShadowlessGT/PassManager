@@ -485,3 +485,4 @@ android/gradle-local.err
 
 # Kotlin Gradle compiler sessions
 /android/.kotlin/
+/dist-p018-v42/

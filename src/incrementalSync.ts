@@ -30,17 +30,30 @@ export async function saveSyncState(i:SyncIdentity,state:DurableState,expected:s
 /** Stage an already durable plan. Replays reuse its exact ciphertext and revisions.
  * The caller must durably save the verified local vault before acknowledging this state. */
 export async function sendSyncPlan(transport:IncrementalTransport,plan:SyncPlan,expected:string|null,baseline:string|null,identity?:SyncIdentity):Promise<number> {
-  for(const object of plan.objects)await transport.stage(object);
+  const entries=new Set<string>(),attachments=new Set<string>();
+  let chars=0;
+  for(const o of plan.objects){if(o.context.kind==='entry')entries.add(o.context.objectId);
+    if(o.context.kind==='attachment')attachments.add(o.context.objectId);chars+=o.ciphertext.length;}
+  const report=(phase:Parameters<NonNullable<IncrementalTransport['report']>>[0]['phase'],done:number)=>
+    transport.report?.({phase,done,total:plan.objects.length,entries:entries.size,attachments:attachments.size,ciphertextChars:chars});
+  report('upload',0);
+  let done=0;
+  for(const object of plan.objects){await transport.stage(object);report('upload',++done);}
   // Check every newly staged object through the authenticated transport before advancing the head.
+  done=0;report('verify',0);
   for(const object of plan.objects) {
     const {kind,objectId,revision,parents}=object.context;
     if(!sameValue(await transport.fetch({kind,objectId,revision,parents}),object))throw new Error('SYNC_CONFIRMATION_FAILED');
+    report('verify',++done);
   }
   if(expected===null && identity) {
     const restored=await restoreIncremental(identity,plan.snapshot.root,r=>transport.fetch(r));
     if(!sameValue(restored.vault,plan.snapshot.vault))throw new Error('SYNC_MIGRATION_VERIFY_FAILED');
   }
-  return transport.activate(plan.snapshot.root,expected,baseline);
+  report('activate',done);
+  const sequence=await transport.activate(plan.snapshot.root,expected,baseline);
+  report('confirmed',done);
+  return sequence;
 }
 
 /** Calculate the next step without mutating local or remote state. Conflicts never auto-upload. */

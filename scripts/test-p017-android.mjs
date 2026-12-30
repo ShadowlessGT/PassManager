@@ -42,7 +42,9 @@ try {
         console.log('P017_STAGE_'+stage+(code && ['permission-denied','unavailable','failed-precondition','unauthenticated','internal','deadline-exceeded','other'].includes(code)?'_'+code:''));
       }res.end('ok');return;}
     if(req.url==='/p017-result' && req.method==='POST'){let body='';req.on('data',c=>body+=c);req.on('end',()=>{
-      try{finish(JSON.parse(body).ok===true);}catch{finish(false);}res.end('ok');});return;}
+      try{const result=JSON.parse(body);
+        if(!result.ok && ['INITIALIZE','ROTATION_FIELDS','ROTATION_HEAD','ROTATION_CONTENT','ROTATION_HISTORY','ROTATION_CONNECT','ROTATION_UNWRAP','ROTATION_RESTORE','ROTATION_PARENT','OFFLINE_RESTORE','ROTATION_UI','SINGLE_SYNC','AUTO_REMAINDER','BACKUP_FILE','CONNECT_UI','CONNECT_SYNC','SYNC_RESTORE','SCENARIO_ERROR'].includes(result.reason))console.log('P017_FAILURE_'+result.reason);
+        finish(result.ok===true);}catch{finish(false);}res.end('ok');});return;}
     next();
   });}};
   vite=await createServer({configFile:false,envDir:false,plugins:[fixture],optimizeDeps:{noDiscovery:true,include:[]},server:{host:'127.0.0.1',port:5179,strictPort:true,watch:null,hmr:false},logLevel:'error'});

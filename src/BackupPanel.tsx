@@ -7,6 +7,7 @@ import type { EncryptedEnvelope } from './crypto';
 import { parseEncryptedBackup, validateImportedVault } from './vaultTransfer';
 import type { VaultData, VaultEntry } from './types';
 import { skipDuplicates } from './importer';
+import {MAX_VAULT_CIPHERTEXT} from './vaultLimits';
 
 type Props = {
   existing: VaultEntry[];
@@ -31,7 +32,7 @@ export default function BackupPanel({ existing, onClose, onExport, onImportVault
     event.target.value = '';
     setEnvelope(null); setPreview(null); setPassword(''); setError(''); setNotice(''); setRestorePrefs(false);
     if (!file) return;
-    if (file.size > 30_000_000) { setError('Backup-Datei zu groß (maximal 30 MB).'); return; }
+    if (file.size > MAX_VAULT_CIPHERTEXT+4096) { setError('Backup-Datei überschreitet die unterstützte Maximalgröße.'); return; }
     setBusy(true);
     try {
       setEnvelope(parseEncryptedBackup(await file.text()));

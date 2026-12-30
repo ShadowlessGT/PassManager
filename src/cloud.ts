@@ -31,6 +31,15 @@ export const incrementalEmulatorLab=labTransport;
 export const incrementalReleaseCandidate=Boolean(!import.meta.env.DEV &&
   import.meta.env.VITE_P017_RELEASE_CANDIDATE==='true' && firebaseConfig.projectId==='password-manager-parola');
 export const incrementalLabEnabled=incrementalEmulatorLab || incrementalReleaseCandidate;
+export async function cloudIncrementalStatus(uid:string):Promise<'active'|'available'|'not-authorized'> {
+  if(!incrementalLabEnabled || !db || cloudUid()!==uid)throw new Error('SYNC_ACCESS_REQUIRED');
+  const [access,head]=await Promise.all([
+    getDocFromServer(doc(db,'incrementalAccess',uid)),
+    getDocFromServer(doc(db,'vaults',uid,'incrementalHeads','current'))
+  ]);
+  if(cloudUid()!==uid)throw new Error('ACCOUNT_CHANGED');
+  return head.exists()?'active':access.data()?.state==='enabled'?'available':'not-authorized';
+}
 if(incrementalEmulatorLab && app && auth && db) {
   connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
   connectFirestoreEmulator(db,'127.0.0.1',8080);

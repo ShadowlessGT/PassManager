@@ -1,6 +1,8 @@
 import { Camera, ClipboardCheck, Clock3, FileLock2, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { CLIPBOARD_OPTIONS } from './preferences';
 import type { UserPreferences } from './preferences';
+import {SettingInfo} from './SettingInfo';
+import {currentLanguage} from './i18n';
 
 type Props = {
   preferences: UserPreferences;
@@ -10,6 +12,7 @@ type Props = {
 };
 
 export default function SecurityOptions({ preferences, onChange, onChangeMaster, onBackup }: Props) {
+  const english=currentLanguage()!=='de';
   const update = (change: Partial<UserPreferences>) => onChange({ ...preferences, ...change });
 
   const setScreenshots = (allowed: boolean) => {
@@ -25,7 +28,7 @@ export default function SecurityOptions({ preferences, onChange, onChangeMaster,
     </div>
 
     <div className="settings-row">
-      <div><strong><KeyRound size={16}/> Master-Passwort ändern</strong>
+      <div><strong><KeyRound size={16}/> Master-Passwort ändern</strong><SettingInfo name="master" english={english}/>
         <small>Ändert die Verschlüsselung des lokalen Tresors. Danach eine neue Cloud-Sicherung erstellen.</small></div>
       <button className="secondary-btn" type="button" onClick={onChangeMaster}>Ändern</button>
     </div>
@@ -54,7 +57,7 @@ export default function SecurityOptions({ preferences, onChange, onChangeMaster,
     </div>
 
     <div className="info-panel"><ShieldCheck size={20}/>
-      <p>Automatisches Löschen nach fehlgeschlagener Entsperrung ist deaktiviert. Der Tresor bleibt erhalten.</p>
+      <p>Automatisches Löschen nach fehlgeschlagener Entsperrung ist deaktiviert. Der Tresor bleibt erhalten. <SettingInfo name="destruction" english={english}/></p>
     </div>
 
     <div className="settings-row">
