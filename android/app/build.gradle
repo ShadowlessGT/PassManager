@@ -18,6 +18,10 @@ android {
             versionCode 42
             versionName "0.7.24"
         }
+        if (project.hasProperty('p033Candidate')) {
+            versionCode 49
+            versionName "0.7.31"
+        }
         if (project.hasProperty('p032Candidate')) {
             versionCode 48
             versionName "0.7.30"
@@ -135,6 +139,20 @@ if (project.hasProperty('p024Lab')) {
     }
     android.sourceSets.main.assets.srcDirs = [labAssets]
     tasks.named('preBuild').configure { dependsOn prepareLab }
+} else if (project.hasProperty('p033Candidate')) {
+    def candidateWeb = rootProject.file('../dist-p033-v49')
+    def candidateAssets = layout.buildDirectory.dir('generated/p033Assets')
+    def prepareCandidateAssets = tasks.register('prepareP033CandidateAssets', Sync) {
+        from('src/main/assets') { exclude 'public/**' }
+        from(candidateWeb) { into 'public' }
+        into candidateAssets
+        doFirst {
+            if (!new File(candidateWeb, 'parola-p033-build.json').exists())
+                throw new GradleException('Build P0.33 candidate web assets first.')
+        }
+    }
+    android.sourceSets.main.assets.srcDirs = [candidateAssets]
+    tasks.named('preBuild').configure { dependsOn prepareCandidateAssets }
 } else if (project.hasProperty('p032Candidate')) {
     def candidateWeb = rootProject.file('../dist-p032-v48')
     def candidateAssets = layout.buildDirectory.dir('generated/p032Assets')
@@ -252,6 +270,12 @@ if (project.hasProperty('p024Lab')) {
 // A regular V40 release must contain the explicitly configured web bundle.
 tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
     doFirst {
+        if (project.hasProperty('p033Candidate')) {
+            def config = new groovy.json.JsonSlurper().parse(rootProject.file('../dist-p033-v49/parola-p033-build.json'))
+            if (config.versionCode != 49 || config.accountSync != true || config.publication != false)
+                throw new GradleException('Invalid P0.33 candidate web configuration.')
+            return
+        }
         if (project.hasProperty('p032Candidate')) {
             def config = new groovy.json.JsonSlurper().parse(rootProject.file('../dist-p032-v48/parola-p032-build.json'))
             if (config.versionCode != 48 || config.accountSync != true || config.publication != false)

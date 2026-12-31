@@ -39,6 +39,17 @@ html,body,#root { min-width:0; }
 .sync-advanced { margin-block:10px; border-top:1px solid #364961; padding-top:10px; }
 .sync-advanced summary { cursor:pointer; padding:8px 0; font-weight:600; }
 .cloud-sync-panel { display:grid; gap:12px; }
+.cloud-sync-panel .sync-advanced > div,
+.cloud-sync-panel details > div { display:grid; gap:10px; min-width:0; }
+.cloud-sync-panel .sync-advanced button,
+.cloud-sync-panel details > button {
+  appearance:none; color:var(--text-primary, #e8f1ff); background:#233754;
+  border:1px solid #415777; border-radius:12px; padding:10px 14px;
+  font:inherit; font-weight:600; text-align:center; cursor:pointer;
+}
+.cloud-sync-panel .sync-advanced button:disabled,
+.cloud-sync-panel details > button:disabled { opacity:.55; cursor:default; }
+.cloud-sync-panel { min-width:0; overflow-wrap:anywhere; }
 html[data-theme="light"] .app-shell button:not([class]),
 html[data-theme="light"] .vault-modal button:not([class]),
 html[data-theme="light"] .settings-card select,html[data-theme="light"] .cloud-login select,

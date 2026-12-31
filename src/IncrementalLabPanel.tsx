@@ -461,9 +461,7 @@ export default function IncrementalLabPanel(props:Props) {
       <label>Neues Passwort wiederholen<input type="password" autoComplete="new-password" value={repeatPassword} onChange={e=>setRepeatPassword(e.target.value)}/></label>
       <button type="button" disabled={busy || !!conflict || !oldPassword || !!validateNewMasterPassword(newPassword,repeatPassword)} onClick={()=>void rotate()}>Schlüsselwechsel bestätigen</button>
     </details>}
-    {session && <details className="sync-advanced"><summary>Sicherungshistorie und Wiederherstellung</summary><div><button type="button" disabled={busy} onClick={()=>void execute(async()=>{
-      if(await sync(session)){setHistory(await session.history());setStatus('Vollständiger Cloud-Stand bestätigt.');}
-    })}>Vollständigen Cloud-Stand sichern</button>
+    {session && <details className="sync-advanced"><summary>Sicherungshistorie und Wiederherstellung</summary><div>
       <button type="button" disabled={busy} onClick={()=>void execute(async()=>setHistory(await session.history()))}>Sicherungshistorie laden</button> <SettingInfo name="history" english={english}/> <SettingInfo name="restore" english={english}/>
       {history.map(h=><div key={h.root.revision}>Revision {h.sequence} · {new Date(h.createdAt).toLocaleString()}
         <button type="button" disabled={busy} onClick={()=>void execute(async()=>{
