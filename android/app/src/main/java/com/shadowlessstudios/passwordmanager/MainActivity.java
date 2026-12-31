@@ -6,6 +6,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -28,6 +32,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public void onCreate(Bundle savedInstanceState) {
+        // Android 15+ enforces edge-to-edge for recent targets. Keep the entire
+        // WebView inside system bars and cutouts, including its modal top layer.
+        if (Build.VERSION.SDK_INT >= 35) {
+            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        }
         registerPlugin(ParolaVaultReplica.class);
         registerPlugin(ParolaWifiPlugin.class);
         registerPlugin(ParolaBillingPlugin.class);
@@ -37,6 +46,17 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ParolaPasswordSafeDbPlugin.class);
         registerPlugin(ParolaAutofillPlugin.class);
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 35) {
+            View content = findViewById(android.R.id.content);
+            content.setBackgroundColor(0xff0a1122);
+            ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+                androidx.core.graphics.Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets.inset(bars.left, bars.top, bars.right, bars.bottom);
+            });
+            ViewCompat.requestApplyInsets(content);
+        }
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setBackgroundColor(0xff0a1122);
         }

@@ -1703,12 +1703,12 @@ export default function App() {
               <div className="settings-heading"><span className="settings-icon cloud"><Cloud size={22}/></span><div><h2>Sicherungen &amp; Gerätewechsel <SettingInfo name="cloud" english={infoEnglish}/></h2><p>Wähle, wo und in welchem Format du sichern möchtest.</p></div></div>
               {cloudAccountUid&&<div className="info-panel" data-status-version={backupStatusVersion}>
                 <div>
-                  <p>Letzte verifizierte Cloud-Sicherung: {readCloudState(cloudAccountUid).savedAt
+                  {!(incrementalLabEnabled && (syncFormat?.state==='active'||confirmedSyncUid===cloudAccountUid)) && <><p>Letzte verifizierte Cloud-Sicherung: {readCloudState(cloudAccountUid).savedAt
                     ? new Date(readCloudState(cloudAccountUid).savedAt).toLocaleString() : 'Keine auf diesem Geraet bestaetigt'}</p>
-                  <p>Gesicherte Eintraege: {readCloudState(cloudAccountUid).count}</p>
-                  {cloudPending&&<p role="status">Eine verschlüsselte Cloud-Sicherung wartet auf Bestätigung.</p>}
-                  {cloudPending&&cloudWait&&<p role="status">{cloudWait}</p>}
-                  {readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
+                  <p>Gesicherte Eintraege: {readCloudState(cloudAccountUid).count}</p></>}
+                  {!incrementalLabEnabled && cloudPending&&<p role="status">Eine verschlüsselte Cloud-Sicherung wartet auf Bestätigung.</p>}
+                  {!incrementalLabEnabled && cloudPending&&cloudWait&&<p role="status">{cloudWait}</p>}
+                  {!incrementalLabEnabled && readCloudState(cloudAccountUid).error&&<p role="alert">Die letzte automatische Sicherung ist fehlgeschlagen. Konto und Cloud-Stand prüfen.</p>}
                   <label className="check-line"><input type="checkbox" checked={readCloudState(cloudAccountUid).enabled && (!incrementalLabEnabled || confirmedSyncUid===cloudAccountUid)}
                     disabled={cloudBusy||(incrementalLabEnabled && confirmedSyncUid!==cloudAccountUid)||(syncFormat?.state==='active'&&!incrementalLabOwns(cloudAccountUid))}
                     onChange={e=>{if(e.target.checked){void enableAutomaticCloud();return;}try{setCloudConsent(cloudAccountUid,false);setBackupStatusVersion(v=>v+1);}
@@ -1725,7 +1725,7 @@ export default function App() {
                     <option value="compact">Kompakt</option><option value="high">Hohe Qualität</option><option value="original">Originalqualität</option>
                   </select></label>
                   <p className="settings-note">Originale bleiben lokal. Die Bildoption gilt für dieses Gerät und Konto. Vollständige verschlüsselte Dateiexporte enthalten weiterhin alle lokalen Bilder.</p>
-                  {!readCloudState(cloudAccountUid).enabled&&<p>Nach der Anmeldung kannst du die verschlüsselte Synchronisierung aktivieren. Vorhandene abweichende Cloud-Stände müssen zuerst geprüft werden.</p>}
+                  {!readCloudState(cloudAccountUid).enabled && syncFormat?.state!=='active'&&<p>Nach der Anmeldung kannst du die verschlüsselte Synchronisierung aktivieren. Vorhandene abweichende Cloud-Stände müssen zuerst geprüft werden.</p>}
                 </div>
               </div>}
               <div className="cloud-login">
@@ -1733,7 +1733,7 @@ export default function App() {
                   <option value="cloud">Parola-Cloud</option><option value="local">Dieses Gerät / Dateien</option><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option>
                 </select></label>
                 {backupTarget==='cloud'?<>
-                  <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong> <SettingInfo name="encryption" english={infoEnglish}/> <SettingInfo name="limit" english={infoEnglish}/><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert.</p>
+                  {!(incrementalLabEnabled && syncFormat?.uid===cloudAccountUid && syncFormat?.state==='active') && <div className="info-panel account-backup-info"><ShieldCheck size={20}/><div><strong>Vollständig verschlüsselt</strong> <SettingInfo name="encryption" english={infoEnglish}/> <SettingInfo name="limit" english={infoEnglish}/><p>Passwörter, Bilder, Anhänge und übertragbare Einstellungen werden verschlüsselt gespeichert.</p>
                     <p role="status">{syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'?<FrozenCloudNotice/>:
                       syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='active'?'Aktiv: inkrementelle Synchronisierung. Es gilt kein einzelnes 900.000-Zeichen-Dokumentlimit.':
                       incrementalLabEnabled?'Neue Synchronisierung verfügbar. Vorhandene Sicherungen bleiben bis zur bestätigten Migration unverändert.':
@@ -1744,9 +1744,9 @@ export default function App() {
                       'Bisheriges Cloud-Format: weniger als 900.000 Base64-Zeichen pro Sicherung.'}</p>
                     {syncFormat?.state==='available'&&<p>Neue Synchronisierung verfügbar. Vor der Aktivierung eine externe Sicherung prüfen und die Migration bestätigen.</p>}
                     {syncFormat?.state==='not-authorized'&&<p>Neue Synchronisierung für dieses Konto noch nicht freigegeben.</p>}
-                    <p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
+                    <p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>}
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
-                  {cloudAccountUid&&(chunkedCloudEnabled||incrementalLabEnabled)&&<p className="settings-note"><button type="button" className="secondary-btn" onClick={()=>{
+                  {cloudAccountUid&&chunkedCloudEnabled&&!incrementalLabEnabled&&<p className="settings-note"><button type="button" className="secondary-btn" onClick={()=>{
                     if(incrementalLabEnabled){openSettings('cloud','incremental');window.dispatchEvent(new Event('parola-p028-sync'));}
                     else {setFormatCheckVersion(v=>v+1);cloudBlockedRevision.current=null;window.dispatchEvent(new Event('parola-cloud-queue'));}
                   }}>Jetzt synchronisieren</button></p>}
@@ -2007,6 +2007,7 @@ export default function App() {
       {incrementalLabEnabled && key && <IncrementalLabPanel visible={tab==='settings'&&settingsPage==='cloud'} uid={cloudAccountUid} vault={data} wrappingKey={key} salt={salt}
         imagePolicy={imagePolicy} syncPreferencesVersion={preferences}
         cloudFrozen={syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='frozen'}
+        cloudActive={syncFormat?.uid===cloudAccountUid&&syncFormat?.state==='active'}
         rotateLocalPassword={(previous,next,rotationSalt)=>changeMasterPassword(previous,next,{salt:rotationSalt})}
         autoAllowed={!!cloudAccountUid && confirmedSyncUid===cloudAccountUid && readCloudState(cloudAccountUid).enabled}
         onDisconnected={()=>setConfirmedSyncUid(null)}

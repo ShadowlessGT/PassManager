@@ -3,6 +3,8 @@ import {Capacitor,registerPlugin} from '@capacitor/core';
 import {toBase64} from './crypto';
 import {backupPlainFrames,encryptBackupFrames,decryptBackupFrames} from './streamBackup';
 import type {VaultData} from './types';
+import {currentLanguage} from './i18n';
+import {cloudControlText} from './cloudStatusText';
 
 type BackupStatus={enabled:boolean;revision:string;pendingRevision:string;pending:boolean;state:string;retention:number};
 type Native={status():Promise<BackupStatus>;chooseFolder():Promise<void>;disable():Promise<void>;
@@ -75,7 +77,7 @@ export function useExternalAutoBackup(vault:VaultData|null,key:CryptoKey|null,sa
 }
 export function ExternalAutoBackupPanel({backup}:{backup:ReturnType<typeof useExternalAutoBackup>}){
   if(!backup.available)return null;
-  return <section className="settings-card"><h2>Automatische externe Dateisicherung</h2>
+  return <section className="settings-card"><h2>{cloudControlText(currentLanguage()).external}</h2>
     <p>Verschlüsselte .parola-Dateien in einem freigegebenen Android-Ordner. Unterstützt lokale und verfügbare Dokumentanbieter.</p>
     <p role="status">{backup.error?'Sicherung konnte nicht vorbereitet werden. Tresor entsperren und erneut versuchen.':
       backup.preparing?'Verschlüsselte Sicherung wird vorbereitet.':

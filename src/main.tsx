@@ -10,6 +10,7 @@ import './lightThemeContrast.css';
 import './vaultLayout.css';
 import './settingsPolish.css';
 import './backupFlow.css';
+import './mobilePolish.css';
 import { loadPreferences } from './preferences';
 import { applyLanguage } from './i18n';
 import { resolveAppearance, applyResolvedAppearance } from './theme';

@@ -6,7 +6,8 @@ import { sameValue } from './incrementalMerge';
 import type {SyncKeyEnvelope} from './incrementalKeyring';
 import type {DeviceSigner} from './incrementalDevice';
 
-export type IncrementalHead={vaultId:string;keyId:string;root:ObjectRef;sequence:number;deviceId:string};
+export type IncrementalHead={vaultId:string;keyId:string;root:ObjectRef;sequence:number;deviceId:string;
+  updatedAt?:{toMillis():number}};
 export type SyncProgress={phase:'upload'|'verify'|'activate'|'confirmed';done:number;total:number;
   entries:number;attachments:number;ciphertextChars:number};
 export interface IncrementalTransport {

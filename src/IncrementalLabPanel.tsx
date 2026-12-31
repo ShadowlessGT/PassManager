@@ -25,6 +25,7 @@ import {cloudNetworkAllowed,wifiOnlyEnabled} from './cloudNetwork';
 import {backupText} from './backupText';
 import {safeSyncDiagnostic,logSyncDiagnostic,type SyncDiagnosticStep} from './syncDiagnostics';
 import {inspectSyncIds,needsSyncIdRepair,repairSyncIds} from './syncIdRepair';
+import {cloudStatusText,cloudControlText} from './cloudStatusText';
 
 type Checkpoint={root:Parameters<typeof restoreIncremental>[1];sequence:number;createdAt:number};
 type LegacyArchive={chunkHead?:string|null;envelope?:EncryptedEnvelope|null};
@@ -34,7 +35,7 @@ type Session={identity:SyncIdentity;transport:IncrementalTransport;p:SyncPersist
 type ConflictView={conflicts:VaultConflict[];preview:VaultData;local:VaultData;head:string};
 type Props={visible:boolean;uid:string|null;vault:VaultData;autoAllowed:boolean;getLocal:()=>Promise<VaultData>;
   getBackupLocal:()=>Promise<VaultData>;
-  cloudFrozen?:boolean;
+  cloudFrozen?:boolean;cloudActive?:boolean;
   imagePolicy?:ImageSyncPolicy;
   syncPreferencesVersion?:unknown;
   replaceLocal:(expected:VaultData,next:VaultData,uid:string)=>Promise<void>;wrappingKey:CryptoKey;salt:string;
@@ -50,10 +51,11 @@ export default function IncrementalLabPanel(props:Props) {
   const [authorized,setAuthorized]=useState(false);
   const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
   const [confirmedAt,setConfirmedAt]=useState<number|null>(null);
+  const [confirmedCount,setConfirmedCount]=useState<number|null>(null);
   const [pendingChanges,setPendingChanges]=useState<boolean|null>(null);
-  const recordConfirmation=(uid:string)=>{
-    const time=Date.now();try{localStorage.setItem('parola.p028.confirmed:'+uid,String(time));}catch{}
-    setConfirmedAt(time);
+  const recordConfirmation=(uid:string,count:number,time:number|null)=>{
+    if(time)try{localStorage.setItem('parola.p028.confirmed:'+uid,String(time));}catch{}
+    setConfirmedAt(time);setConfirmedCount(count);
   };
   const [verifiedBackup,setVerifiedBackup]=useState<VaultData|null>(null);
   const [progress,setProgress]=useState<SyncProgress|null>(null);
@@ -117,8 +119,10 @@ export default function IncrementalLabPanel(props:Props) {
     // A marker is a consequence of a verified commit, never evidence of one.
     saveLabMarker(uid,{vaultId:s.identity.vaultId,keyId:head.keyId});
     clearPendingLabMarker(uid);
-    recordConfirmation(uid);
-    changeSession(s);latest.current.onConnected?.();
+    const timestamp=head.updatedAt?.toMillis?.();
+    recordConfirmation(uid,saved.state.base.vault.entries.length,
+      typeof timestamp==='number'&&Number.isFinite(timestamp)?timestamp:null);
+    if(sessionRef.current!==s){changeSession(s);latest.current.onConnected?.();}
   };
   const persistence=(identity:SyncIdentity,uid:string):SyncPersistence=>({
     read:()=>loadSyncState(identity),write:(s,r)=>saveSyncState(identity,s,r),
@@ -172,12 +176,12 @@ export default function IncrementalLabPanel(props:Props) {
       setConflict({conflicts:result.conflicts,preview:result.preview,local:result.local,head:result.head});setChoices({});
       setStatus('Konflikt erkannt. Bitte die Versionen auswählen.');
       return false;
-    } else {recordConfirmation(s.identity.uid);setConflict(null);setStatus('Synchronisierung serverseitig bestätigt.');return true;}
+    } else {await confirmSession(s);setConflict(null);setStatus('Synchronisierung serverseitig bestätigt.');return true;}
   };
   useEffect(()=>{
     const uid=props.uid;if(!uid || !incrementalLabEnabled)return;
     const savedTime=Number(localStorage.getItem('parola.p028.confirmed:'+uid));
-    setConfirmedAt(Number.isFinite(savedTime)&&savedTime>0?savedTime:null);
+    setConfirmedAt(Number.isFinite(savedTime)&&savedTime>0?savedTime:null);setConfirmedCount(null);
     changeSession(null);
     let cancelled=false;
     const hydrate=()=>void (async()=>{
@@ -213,7 +217,7 @@ export default function IncrementalLabPanel(props:Props) {
     const request=()=>{
       const s=sessionRef.current;
       if(!s){document.getElementById('setting-incremental')?.scrollIntoView({block:'start'});setStatus('Bitte zuerst die Verbindung mit geprüfter Sicherung einrichten.');return;}
-      void execute(async()=>{if(await sync(s))await confirmSession(s);});
+      void execute(async()=>{await sync(s);});
     };
     window.addEventListener('parola-p028-sync',request);
     return ()=>window.removeEventListener('parola-p028-sync',request);
@@ -234,7 +238,7 @@ export default function IncrementalLabPanel(props:Props) {
     const backupValid=!!verifiedBackup && backupMatches(verifiedBackup,await latest.current.getBackupLocal());
     // A pending marker only permits reading the existing key and encrypted outbox.
     // It never authorizes creation of a new key or a new migration.
-    if(!backupValid && !pendingLabMarker(uid))throw Error('EXTERNAL_BACKUP_REQUIRED');
+    if(!backupValid && !pendingLabMarker(uid) && !labMarker(uid))throw Error('EXTERNAL_BACKUP_REQUIRED');
     const localWrapping=props.wrappingKey;
     await decryptVault(local,localWrapping);
     const localView=await latest.current.getLocal();
@@ -283,8 +287,11 @@ export default function IncrementalLabPanel(props:Props) {
     if(!backupValid) {
       const pending=state?.state;
       const projected=await projectSyncImages(localView,null,latest.current.imagePolicy??DEFAULT_IMAGE_SYNC);
-      if(remoteHead || !pending?.pending || pending.base || !pending.before ||
-        !sameValue(pending.before,projected) || !sameValue(pending.pending.snapshot.vault,projected))
+      const reconnect=!!remoteHead && !!pending?.base && !pending.pending &&
+        pending.base.root.revision===remoteHead.root.revision;
+      const resume=!remoteHead && !!pending?.pending && !pending.base && !!pending.before &&
+        sameValue(pending.before,projected) && sameValue(pending.pending.snapshot.vault,projected);
+      if(!reconnect && !resume)
         throw Error('EXTERNAL_BACKUP_REQUIRED');
     }
     if(resumeOnly && (!state?.state.pending || remoteHead))throw Error('SYNC_RESUME_UNAVAILABLE');
@@ -403,18 +410,26 @@ export default function IncrementalLabPanel(props:Props) {
   if(!incrementalLabEnabled || !props.visible || !authorized)return null;
   const english=currentLanguage()!=='de';
   const t=backupText(currentLanguage());
-  return <section id="setting-incremental" tabIndex={-1} className="settings-card"><h2>{incrementalEmulatorLab?'P0.17 · Isoliertes Synchronisierungslabor':'Verschlüsselte Synchronisierung'} <SettingInfo name="incremental" english={english}/></h2>
-    <p role="status">Verbindung {session?'serverseitig bestätigt':'nicht bestätigt'} · Letzte Bestätigung {confirmedAt?new Date(confirmedAt).toLocaleString():'noch nicht vorhanden'}</p>
-    <p>{pendingChanges===true?'Lokale Änderungen stehen aus.':pendingChanges===false?'Keine ausstehenden Änderungen.':'Ausstehender Stand noch nicht geprüft.'}</p>
-    <p>{incrementalEmulatorLab?'Nur für synthetische Daten im lokalen Firebase-Emulator.':'Für dieses Konto freigegeben. Vor der Migration eine externe Sicherung prüfen.'}</p>
-    {!session && <>
+  const labels=cloudStatusText(currentLanguage()),controls=cloudControlText(currentLanguage());
+  const reconnectAvailable=!!(props.cloudActive && props.uid && labMarker(props.uid));
+  return <section id="setting-incremental" tabIndex={-1} className="settings-card cloud-sync-panel"><h2>{incrementalEmulatorLab?'P0.17 · Isoliertes Synchronisierungslabor':controls.title} <SettingInfo name="incremental" english={english}/></h2>
+    <div className="sync-status-card" role="status">
+      {session&&<strong>{labels.connected}</strong>}
+      <p>{labels.last} · {confirmedAt?new Date(confirmedAt).toLocaleString(currentLanguage()):'—'}</p>
+      <p>{labels.count} · {confirmedCount??'—'}</p>
+      <p>{pendingChanges===true?labels.pending:pendingChanges===false?labels.current:labels.unknown}</p>
+    </div>
+    {!session && !props.cloudActive && <p>{incrementalEmulatorLab?'Nur für synthetische Daten im lokalen Firebase-Emulator.':'Für dieses Konto freigegeben. Vor der Migration eine externe Sicherung prüfen.'}</p>}
+    {!session && reconnectAvailable && <button type="button" className="secondary-btn" disabled={busy}
+      onClick={()=>void connect()}>Synchronisierung verbinden</button>}
+    {!session && needsCloudPassword&&<label>Cloud-Master-Passwort<input type="password" autoComplete="off" value={cloudPassword} onChange={e=>setCloudPassword(e.target.value)}/></label>}
+    {!session && !reconnectAvailable && <>
       <ExternalBackupCheck getLocal={()=>latest.current.getBackupLocal()} onVerified={setVerifiedBackup} onExport={props.onExportBackup}/>
       {needsSyncIdRepair(props.vault)&&<div className="info-panel">
         <p role="status">ID-Prüfung · ungültige Einträge {inspectSyncIds(props.vault).invalidEntries} · ungültige Kategorien {inspectSyncIds(props.vault).invalidCategories} · doppelte IDs {inspectSyncIds(props.vault).duplicateIds} · unklare oder fehlende Eltern {inspectSyncIds(props.vault).ambiguousParents+inspectSyncIds(props.vault).missingParents}</p>
         <button type="button" disabled={busy||!verifiedBackup||!!(inspectSyncIds(props.vault).ambiguousParents+inspectSyncIds(props.vault).missingParents)}
           onClick={()=>void repairIds()}>IDs nach geprüfter Sicherung reparieren</button>
       </div>}
-      {needsCloudPassword&&<label>Cloud-Master-Passwort<input type="password" autoComplete="off" value={cloudPassword} onChange={e=>setCloudPassword(e.target.value)}/></label>}
       {props.uid && pendingLabMarker(props.uid) && <button type="button" className="secondary-btn" disabled={busy}
         onClick={()=>void connect(true)}>Sichere Aktivierung fortsetzen</button>}
       <div className="backup-step"><span className="backup-step-number">3</span><div><strong>{t.activate}</strong>
@@ -424,10 +439,12 @@ export default function IncrementalLabPanel(props:Props) {
       <strong>{{upload:'Verschlüsselte Segmente übertragen',verify:'Segmente prüfen',activate:'Cloud-Stand bestätigen',confirmed:'Cloud-Stand bestätigt'}[progress.phase]}</strong>
       <progress value={progress.done} max={Math.max(1,progress.total)}/>
       <small>{progress.done}/{progress.total} Segmente · {progress.entries} geänderte Einträge · {progress.attachments} Anhänge</small>
-      <small>Verschlüsselte Nutzdaten im Plan: {progress.ciphertextChars.toLocaleString()} Base64-Zeichen</small>
+      <details><summary>{controls.details}</summary>
+        <small>Verschlüsselte Nutzdaten im Plan: {progress.ciphertextChars.toLocaleString()} Base64-Zeichen</small>
+      </details>
     </div>}
-    {session && <div><button type="button" disabled={busy} onClick={()=>void execute(async()=>{await sync(session);})}>Jetzt synchronisieren</button> <SettingInfo name="single" english={english}/></div>}
-    {session && <div><button type="button" disabled={busy} onClick={()=>void execute(async()=>{
+    {session && <div><button type="button" className="primary-btn" disabled={busy} onClick={()=>void execute(async()=>{await sync(session);})}>{controls.sync}</button> <SettingInfo name="single" english={english}/></div>}
+    {session && <details className="sync-advanced"><summary>Lokale Wiederaufnahme</summary><div><button type="button" disabled={busy} onClick={()=>void execute(async()=>{
       const saved=await session.p.read();setRecovery((saved?.state.recovery??[]).map(r=>r.plan.snapshot.vault));
       setStatus('Lokal gespeicherte Wiederaufnahme-Pläne geprüft.');
     })}>Lokale Wiederaufnahme anzeigen</button>
@@ -437,14 +454,14 @@ export default function IncrementalLabPanel(props:Props) {
         await saveStreamBackup(newBackupFilename('parola'),vault,props.wrappingKey,props.salt);
         setStatus('Verschlüsselter Export angefordert.');
       })}>Wiederaufnahme {index+1} verschlüsselt exportieren</button>)}
-    </div>}
+    </div></details>}
     {session && props.rotateLocalPassword && <details><summary>Master-Passwort und Datenschlüssel wechseln</summary><SettingInfo name="master" english={english}/>
       <label>Bisheriges Master-Passwort<input type="password" autoComplete="off" value={oldPassword} onChange={e=>setOldPassword(e.target.value)}/></label>
       <label>Neues Master-Passwort<input type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label>
       <label>Neues Passwort wiederholen<input type="password" autoComplete="new-password" value={repeatPassword} onChange={e=>setRepeatPassword(e.target.value)}/></label>
       <button type="button" disabled={busy || !!conflict || !oldPassword || !!validateNewMasterPassword(newPassword,repeatPassword)} onClick={()=>void rotate()}>Schlüsselwechsel bestätigen</button>
     </details>}
-    {session && <div><button type="button" disabled={busy} onClick={()=>void execute(async()=>{
+    {session && <details className="sync-advanced"><summary>Sicherungshistorie und Wiederherstellung</summary><div><button type="button" disabled={busy} onClick={()=>void execute(async()=>{
       if(await sync(session)){setHistory(await session.history());setStatus('Vollständiger Cloud-Stand bestätigt.');}
     })}>Vollständigen Cloud-Stand sichern</button>
       <button type="button" disabled={busy} onClick={()=>void execute(async()=>setHistory(await session.history()))}>Sicherungshistorie laden</button> <SettingInfo name="history" english={english}/> <SettingInfo name="restore" english={english}/>
@@ -456,8 +473,8 @@ export default function IncrementalLabPanel(props:Props) {
           await saveStreamBackup(newBackupFilename('parola'),restored.vault,props.wrappingKey,props.salt);
           setStatus('Verschlüsselter Sicherungsexport angefordert.');
         })}>Vollständig prüfen und exportieren</button></div>)}
-    </div>}
-    {session && <div><button type="button" disabled={busy} onClick={()=>void execute(async()=>setLegacy(await session.legacyHistory()))}>Frühere P0.16-Sicherungen laden</button>
+    </div></details>}
+    {session && <details className="sync-advanced"><summary>Frühere Sicherungen</summary><div><button type="button" disabled={busy} onClick={()=>void execute(async()=>setLegacy(await session.legacyHistory()))}>Frühere P0.16-Sicherungen laden</button>
       {legacy.map(item=><button key={item.id} type="button" onClick={()=>{setLegacyId(item.id);setLegacyPassword('');}}>
         {new Date(item.createdAt).toLocaleString()}</button>)}
       {legacyId && <><label>Passwort dieser Sicherung<input type="password" autoComplete="off" value={legacyPassword} onChange={e=>setLegacyPassword(e.target.value)}/></label>
@@ -467,7 +484,7 @@ export default function IncrementalLabPanel(props:Props) {
           await saveLegacyBackup(newBackupFilename('parola'),env);
           setLegacyId('');setStatus('Historische Sicherung geprüft. Verschlüsselter Export angefordert.');
         })}>Prüfen und verschlüsselt exportieren</button></>}
-    </div>}
+    </div></details>}
     {session && conflict && <div><SettingInfo name="conflict" english={english}/>{conflict.conflicts.flatMap(c=>c.details.map(d=>{
       const id=`${c.kind}:${c.id}:${d.group}`;
       const display=(v:unknown)=>{

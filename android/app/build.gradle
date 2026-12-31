@@ -18,6 +18,10 @@ android {
             versionCode 42
             versionName "0.7.24"
         }
+        if (project.hasProperty('p032Candidate')) {
+            versionCode 48
+            versionName "0.7.30"
+        }
         if (project.hasProperty('p031Candidate')) {
             versionCode 47
             versionName "0.7.29"
@@ -51,6 +55,7 @@ android {
             if (project.hasProperty('p017Lab')) applicationIdSuffix ".p017lab"
             if (project.hasProperty('p024Lab')) applicationIdSuffix ".p024lab"
             if (project.hasProperty('p028Lab')) applicationIdSuffix ".p028lab"
+            if (project.hasProperty('p032Lab')) applicationIdSuffix ".p032lab"
         }
         release {
             minifyEnabled true
@@ -117,6 +122,33 @@ if (project.hasProperty('p024Lab')) {
     }
     android.sourceSets.main.assets.srcDirs = [labAssets]
     tasks.named('preBuild').configure { dependsOn prepareLab }
+} else if (project.hasProperty('p032Lab')) {
+    def labAssets = layout.buildDirectory.dir('generated/p032LabAssets')
+    def prepareLab = tasks.register('prepareP032LabAssets', Sync) {
+        from('src/main/assets') { exclude 'public/**' }
+        from(rootProject.file('../dist-p032-lab')) { into 'public' }
+        into labAssets
+        doFirst {
+            if (!rootProject.file('../dist-p032-lab/index.html').exists())
+                throw new GradleException('Build isolated P0.32 UI lab first.')
+        }
+    }
+    android.sourceSets.main.assets.srcDirs = [labAssets]
+    tasks.named('preBuild').configure { dependsOn prepareLab }
+} else if (project.hasProperty('p032Candidate')) {
+    def candidateWeb = rootProject.file('../dist-p032-v48')
+    def candidateAssets = layout.buildDirectory.dir('generated/p032Assets')
+    def prepareCandidateAssets = tasks.register('prepareP032CandidateAssets', Sync) {
+        from('src/main/assets') { exclude 'public/**' }
+        from(candidateWeb) { into 'public' }
+        into candidateAssets
+        doFirst {
+            if (!new File(candidateWeb, 'parola-p032-build.json').exists())
+                throw new GradleException('Build P0.32 candidate web assets first.')
+        }
+    }
+    android.sourceSets.main.assets.srcDirs = [candidateAssets]
+    tasks.named('preBuild').configure { dependsOn prepareCandidateAssets }
 } else if (project.hasProperty('p031Candidate')) {
     def candidateWeb = rootProject.file('../dist-p031-v47')
     def candidateAssets = layout.buildDirectory.dir('generated/p031Assets')
@@ -220,6 +252,12 @@ if (project.hasProperty('p024Lab')) {
 // A regular V40 release must contain the explicitly configured web bundle.
 tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
     doFirst {
+        if (project.hasProperty('p032Candidate')) {
+            def config = new groovy.json.JsonSlurper().parse(rootProject.file('../dist-p032-v48/parola-p032-build.json'))
+            if (config.versionCode != 48 || config.accountSync != true || config.publication != false)
+                throw new GradleException('Invalid P0.32 candidate web configuration.')
+            return
+        }
         if (project.hasProperty('p031Candidate')) {
             def config = new groovy.json.JsonSlurper().parse(rootProject.file('../dist-p031-v47/parola-p031-build.json'))
             if (config.versionCode != 47 || config.accountSync != true || config.publication != false)
