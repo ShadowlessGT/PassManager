@@ -1,10 +1,11 @@
-import {deriveObjectKey,deriveReadKeys,openSyncObject,sealObject,type ObjectContext} from './incrementalCrypto';
+import {deriveObjectKey,deriveReadKeys,openSyncObject,sealObject,type ObjectContext,type SealedObject} from './incrementalCrypto';
 import {planIncremental,restoreIncremental,type SyncIdentity,type SyncSnapshot,type SyncPlan} from './incrementalVault';
 import {reconcileVault,resolveVaultConflicts,type VaultConflict} from './incrementalReconcile';
 import {sameValue} from './incrementalMerge';
 import type {IncrementalTransport} from './incrementalTransport';
 import type {VaultData} from './types';
 import {readIncrementalState,writeIncrementalState} from './storage';
+import {syncWorkers} from './syncWork';
 
 export type DurableState={base:SyncSnapshot|null;sequence:number;pending:SyncPlan|null;expected:string|null;baseline:string|null;before:VaultData|null;after?:VaultData;
   recovery?:{plan:SyncPlan;before:VaultData|null;after?:VaultData}[]};
@@ -38,16 +39,24 @@ export async function sendSyncPlan(transport:IncrementalTransport,plan:SyncPlan,
     transport.report?.({phase,done,total:plan.objects.length,entries:entries.size,attachments:attachments.size,ciphertextChars:chars});
   report('upload',0);
   let done=0;
-  for(const object of plan.objects){await transport.stage(object);report('upload',++done);}
-  // Check every newly staged object through the authenticated transport before advancing the head.
-  done=0;report('verify',0);
-  for(const object of plan.objects) {
+  const verified=new Map<string,SealedObject>();
+  await syncWorkers(plan.objects,async object=>{
     const {kind,objectId,revision,parents}=object.context;
-    if(!sameValue(await transport.fetch({kind,objectId,revision,parents}),object))throw new Error('SYNC_CONFIRMATION_FAILED');
-    report('verify',++done);
-  }
+    let checked:SealedObject;
+    if(transport.stageVerified)checked=await transport.stageVerified(object);
+    else {await transport.stage(object);checked=await transport.fetch({kind,objectId,revision,parents});}
+    if(!sameValue(checked,object))throw new Error('SYNC_CONFIRMATION_FAILED');
+    // Keep the original only after an exact authenticated server comparison.
+    verified.set(revision,object);report('upload',++done);
+  });
+  report('verify',done);
   if(expected===null && identity) {
-    const restored=await restoreIncremental(identity,plan.snapshot.root,r=>transport.fetch(r));
+    const restored=await restoreIncremental(identity,plan.snapshot.root,r=>{
+      const cached=verified.get(r.revision);
+      if(cached && sameValue({kind:cached.context.kind,objectId:cached.context.objectId,
+        revision:cached.context.revision,parents:cached.context.parents},r))return Promise.resolve(cached);
+      return transport.fetch(r);
+    });
     if(!sameValue(restored.vault,plan.snapshot.vault))throw new Error('SYNC_MIGRATION_VERIFY_FAILED');
   }
   report('activate',done);

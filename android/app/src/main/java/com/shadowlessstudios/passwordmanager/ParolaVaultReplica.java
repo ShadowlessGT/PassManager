@@ -11,6 +11,16 @@ import org.json.JSONObject;
 /** App-private encrypted envelopes only. Each generation is immutable. */
 @CapacitorPlugin(name = "ParolaVaultReplica")
 public class ParolaVaultReplica extends Plugin {
+    /** Only fixed diagnostic codes may reach logcat, including in release builds. */
+    @PluginMethod public void syncDiagnostic(PluginCall call) {
+        String step=call.getString("step"), code=call.getString("code");
+        if (step != null && code != null &&
+            step.matches("operation|connection|marker|legacy|key|local-state|sync|upload|verify|activate|confirmation") &&
+            code.matches("[A-Z_]{3,64}|permission-denied|unauthenticated|unavailable|deadline-exceeded|resource-exhausted|failed-precondition")) {
+            android.util.Log.w("ParolaSync", "step=" + step + " code=" + code);
+        }
+        call.resolve();
+    }
     @PluginMethod public void cloudNetwork(PluginCall call) {
         try {
             android.net.ConnectivityManager manager=(android.net.ConnectivityManager)getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);

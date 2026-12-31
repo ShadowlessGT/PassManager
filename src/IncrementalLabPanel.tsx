@@ -23,7 +23,7 @@ import type {VaultData} from './types';
 import type {VaultConflict} from './incrementalReconcile';
 import {cloudNetworkAllowed,wifiOnlyEnabled} from './cloudNetwork';
 import {backupText} from './backupText';
-import {safeSyncDiagnostic,type SyncDiagnosticStep} from './syncDiagnostics';
+import {safeSyncDiagnostic,logSyncDiagnostic,type SyncDiagnosticStep} from './syncDiagnostics';
 import {inspectSyncIds,needsSyncIdRepair,repairSyncIds} from './syncIdRepair';
 
 type Checkpoint={root:Parameters<typeof restoreIncremental>[1];sequence:number;createdAt:number};
@@ -57,7 +57,11 @@ export default function IncrementalLabPanel(props:Props) {
   };
   const [verifiedBackup,setVerifiedBackup]=useState<VaultData|null>(null);
   const [progress,setProgress]=useState<SyncProgress|null>(null);
-  const observe=(transport:IncrementalTransport):IncrementalTransport=>({...transport,report:setProgress});
+  const reportProgress=(p:SyncProgress)=>{
+    if(p.phase!=='confirmed')diagnosticStep.current=p.phase;
+    setProgress(p);
+  };
+  const observe=(transport:IncrementalTransport):IncrementalTransport=>({...transport,report:reportProgress});
   const [cloudPassword,setCloudPassword]=useState(''),[oldPassword,setOldPassword]=useState(''),
     [newPassword,setNewPassword]=useState(''),[repeatPassword,setRepeatPassword]=useState('');
   const [conflict,setConflict]=useState<ConflictView|null>(null),[choices,setChoices]=useState<Record<string,'local'|'remote'>>({});
@@ -148,6 +152,7 @@ export default function IncrementalLabPanel(props:Props) {
     busyRef.current=true;setBusy(true);setProgress(null);diagnosticStep.current='operation';
     try{await fn();return true;}catch(error){
       const diagnostic=safeSyncDiagnostic(error,diagnosticStep.current);
+      logSyncDiagnostic(diagnostic);
       if(diagnostic.code==='SYNC_HEAD_INVALID')changeSession(null);
       setProgress(null);setStatus(diagnostic.message+' ['+diagnostic.step+' / '+diagnostic.code+']');return false;
     }
@@ -157,8 +162,9 @@ export default function IncrementalLabPanel(props:Props) {
     if(cloudUid()!==s.identity.uid)throw Error('ACCOUNT_CHANGED');
     if(automatic && !await cloudNetworkAllowed(wifiOnlyEnabled()))throw Error('SYNC_NETWORK_WAIT');
     const guard=()=>{if(automatic && !latest.current.autoAllowed)throw Error('SYNC_PAUSED');};
-    const t:IncrementalTransport={report:setProgress,head:()=>{guard();return s.transport.head();},fetch:r=>{guard();return s.transport.fetch(r);},
+    const t:IncrementalTransport={report:reportProgress,head:()=>{guard();return s.transport.head();},fetch:r=>{guard();return s.transport.fetch(r);},
       fetchRevision:r=>{guard();return s.transport.fetchRevision(r);},stage:o=>{guard();return s.transport.stage(o);},
+      stageVerified:s.transport.stageVerified?o=>{guard();return s.transport.stageVerified!(o);}:undefined,
       activate:(r,e,b)=>{guard();return s.transport.activate(r,e,b);}};
     const removals=await readIncrementalRemovals(s.identity.uid);
     const result=await runIncrementalSync(s.identity,t,s.p,{removals});
@@ -220,18 +226,22 @@ export default function IncrementalLabPanel(props:Props) {
     }).catch(()=>{if(!cancelled)setPendingChanges(null);});
     return ()=>{cancelled=true;};
   },[session,props.vault,props.imagePolicy,status]);
-  const connect=()=>execute(async()=>{
+  const connect=(resumeOnly=false)=>execute(async()=>{
     const uid=latest.current.uid;if(!uid)throw Error('CONSENT_REQUIRED');
     diagnosticStep.current='connection';
     const connection=await incrementalLabConnection(uid),local=await readLocalVault();
     if(!local)throw Error('LOCAL_MISSING');
-    if(!verifiedBackup || !backupMatches(verifiedBackup,await latest.current.getBackupLocal()))throw Error('EXTERNAL_BACKUP_REQUIRED');
+    const backupValid=!!verifiedBackup && backupMatches(verifiedBackup,await latest.current.getBackupLocal());
+    // A pending marker only permits reading the existing key and encrypted outbox.
+    // It never authorizes creation of a new key or a new migration.
+    if(!backupValid && !pendingLabMarker(uid))throw Error('EXTERNAL_BACKUP_REQUIRED');
     const localWrapping=props.wrappingKey;
     await decryptVault(local,localWrapping);
     const localView=await latest.current.getLocal();
     if(needsSyncIdRepair(localView))throw Error('SYNC_ID_INVALID');
     diagnosticStep.current='marker';
     let marker=labMarker(uid)??pendingLabMarker(uid);
+    if(resumeOnly && !pendingLabMarker(uid))throw Error('SYNC_RESUME_UNAVAILABLE');
     const remoteHead=connection.head as {vaultId:string;keyId:string;root:Parameters<typeof restoreIncremental>[1];sequence:number}|null;
     let baselineToken:string|null=null;
     if(!remoteHead) {
@@ -270,6 +280,14 @@ export default function IncrementalLabPanel(props:Props) {
     const s={identity,transport,p,history:historyReader(connection.db,uid),...legacyAccess(connection,uid)};
     diagnosticStep.current='local-state';
     const state=await p.read();
+    if(!backupValid) {
+      const pending=state?.state;
+      const projected=await projectSyncImages(localView,null,latest.current.imagePolicy??DEFAULT_IMAGE_SYNC);
+      if(remoteHead || !pending?.pending || pending.base || !pending.before ||
+        !sameValue(pending.before,projected) || !sameValue(pending.pending.snapshot.vault,projected))
+        throw Error('EXTERNAL_BACKUP_REQUIRED');
+    }
+    if(resumeOnly && (!state?.state.pending || remoteHead))throw Error('SYNC_RESUME_UNAVAILABLE');
     if(remoteHead && !state) {
       const restored=await restoreIncremental(identity,remoteHead.root,r=>transport.fetch(r));
       const raw=await latest.current.getLocal();
@@ -289,6 +307,15 @@ export default function IncrementalLabPanel(props:Props) {
     await confirmSession(s);
     setStatus('Synchronisierung serverseitig bestätigt.');setCloudPassword('');setNeedsCloudPassword(false);
   });
+  const attemptedResume=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!props.uid || !authorized || props.cloudFrozen || attemptedResume.current===props.uid)return;
+    if(!pendingLabMarker(props.uid))return;
+    attemptedResume.current=props.uid;
+    void connect(true);
+    // Resume only an already authorized, unchanged and encrypted pending plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[props.uid,authorized,props.cloudFrozen]);
   const repairIds=()=>execute(async()=>{
     const uid=latest.current.uid;if(!uid || !verifiedBackup)throw Error('EXTERNAL_BACKUP_REQUIRED');
     const original=await latest.current.getLocal();
@@ -388,6 +415,8 @@ export default function IncrementalLabPanel(props:Props) {
           onClick={()=>void repairIds()}>IDs nach geprüfter Sicherung reparieren</button>
       </div>}
       {needsCloudPassword&&<label>Cloud-Master-Passwort<input type="password" autoComplete="off" value={cloudPassword} onChange={e=>setCloudPassword(e.target.value)}/></label>}
+      {props.uid && pendingLabMarker(props.uid) && <button type="button" className="secondary-btn" disabled={busy}
+        onClick={()=>void connect(true)}>Sichere Aktivierung fortsetzen</button>}
       <div className="backup-step"><span className="backup-step-number">3</span><div><strong>{t.activate}</strong>
         <button type="button" className="primary-btn" disabled={busy||!verifiedBackup||!props.uid||(needsCloudPassword&&!cloudPassword)}
           onClick={()=>void connect()}>{t.activate}</button></div></div></>}

@@ -15,6 +15,8 @@ export interface IncrementalTransport {
   fetch(ref:ObjectRef):Promise<SealedObject>;
   fetchRevision(revision:string):Promise<SealedObject>;
   stage(object:SealedObject):Promise<void>;
+  /** Returns the server-read object only after exact comparison with the staged value. */
+  stageVerified?(object:SealedObject):Promise<SealedObject>;
   activate(root:ObjectRef,expected:string|null,baseline:string|null):Promise<number>;
   rotate?(root:ObjectRef,expected:string,nextKeyId:string):Promise<number>;
 }
@@ -51,7 +53,20 @@ export function incrementalTransport(db:Firestore,_functions:Functions,uid:strin
       throw Error('SYNC_CONFIRMATION_FAILED');
     return sequence;
   };
+  const stageVerified=async(o:SealedObject):Promise<SealedObject>=>{
+    guard();if(o.context.uid!==uid || o.context.vaultId!==vaultId)throw new Error('SYNC_CONTEXT_MISMATCH');
+    const target=ref('incrementalObjects',o.context.revision),existing=await getDocFromServer(target);guard();
+    if(existing.exists()){
+      if(!sameValue(existing.data(),o))throw new Error('SYNC_OBJECT_COLLISION');
+      return existing.data() as SealedObject;
+    }
+    await setDoc(target,o);guard();
+    const checked=await getDocFromServer(target);guard();
+    if(!checked.exists() || !sameValue(checked.data(),o))throw new Error('SYNC_CONFIRMATION_FAILED');
+    return checked.data() as SealedObject;
+  };
   return {
+    stageVerified,
     async head(){guard();const s=await getDocFromServer(ref('incrementalHeads','current'));guard();
       if(!s.exists())return null;
       const h=s.data() as IncrementalHead;
@@ -66,12 +81,7 @@ export function incrementalTransport(db:Firestore,_functions:Functions,uid:strin
       const s=await getDocFromServer(ref('incrementalObjects',revision));guard();
       if(!s.exists() || s.data().context?.uid!==uid || s.data().context?.vaultId!==vaultId || s.data().context?.revision!==revision)throw new Error('SYNC_OBJECT_MISSING');
       return s.data() as SealedObject;},
-    async stage(o){guard();if(o.context.uid!==uid || o.context.vaultId!==vaultId)throw new Error('SYNC_CONTEXT_MISMATCH');
-      const target=ref('incrementalObjects',o.context.revision),existing=await getDocFromServer(target);guard();
-      if(existing.exists()){if(!sameValue(existing.data(),o))throw new Error('SYNC_OBJECT_COLLISION');}
-      else {await setDoc(target,o);guard();}
-      const checked=await getDocFromServer(target);guard();
-      if(!checked.exists() || !sameValue(checked.data(),o))throw new Error('SYNC_CONFIRMATION_FAILED');},
+    async stage(o){await stageVerified(o);},
     activate:(root,expected,baseline)=>commit(root,expected,baseline,keyId),
     rotate:(root,expected,nextKeyId)=>commit(root,expected,null,nextKeyId)
   };
