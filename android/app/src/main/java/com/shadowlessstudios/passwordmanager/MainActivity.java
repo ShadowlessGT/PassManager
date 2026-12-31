@@ -33,6 +33,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ParolaBillingPlugin.class);
         registerPlugin(ParolaRecommendPlugin.class);
         registerPlugin(ParolaDocumentExportPlugin.class);
+        registerPlugin(ParolaExternalBackupPlugin.class);
         registerPlugin(ParolaPasswordSafeDbPlugin.class);
         registerPlugin(ParolaAutofillPlugin.class);
         super.onCreate(savedInstanceState);

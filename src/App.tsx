@@ -33,6 +33,7 @@ import LicensePanel from './LicensePanel';
 import { lookupLicense, cachedLicense, clearLicenseCache } from './license';
 import type { LicenseStatus } from './license';
 import { backupData, applyBackupSettings, preserveLocalImages, cloudFailure, portableSettings } from './backupSettings';
+import {useExternalAutoBackup,ExternalAutoBackupPanel} from './externalAutoBackup';
 import { checkPlayLicenseServer } from './playBilling';
 import { freeEntryEditError } from './featureGate';
 import InsightsPanel from './InsightsPanel';
@@ -518,6 +519,10 @@ export default function App() {
   const dataRef = useRef<VaultData | null>(null);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const persistedEnvelope = useRef<EncryptedEnvelope|null>(null);
+  // Preserve all preference values in the encrypted external file. Import still
+  // applies only the explicitly portable allowlist, keeping device security local.
+  const externalVault=useMemo(()=>data?{...backupData(data,preferences,true),backupSettings:{...preferences}}:null,[data,preferences]);
+  const externalBackup=useExternalAutoBackup(externalVault,key,salt,persistedEnvelope.current?.nonce??'');
   const lastActivity = useRef(Date.now());
   const hiddenSince = useRef<number | null>(null);
   const autoUnlockAttempted = useRef(false);
@@ -1741,7 +1746,10 @@ export default function App() {
                     {syncFormat?.state==='not-authorized'&&<p>Neue Synchronisierung für dieses Konto noch nicht freigegeben.</p>}
                     <p>Biometrie, Geräteberechtigungen und lokale Sicherheitsregeln bleiben gerätespezifisch.</p></div></div>
                   <p className="settings-note">Auf einem anderen Gerät anmelden und mit dem Master-Passwort wiederherstellen. Automatische Sicherung kann separat aktiviert werden.</p>
-                  {cloudAccountUid&&(chunkedCloudEnabled||incrementalLabEnabled)&&<p className="settings-note"><button type="button" className="secondary-btn" onClick={()=>{setFormatCheckVersion(v=>v+1);cloudBlockedRevision.current=null;window.dispatchEvent(new Event('parola-cloud-queue'));}}>Status prüfen</button></p>}
+                  {cloudAccountUid&&(chunkedCloudEnabled||incrementalLabEnabled)&&<p className="settings-note"><button type="button" className="secondary-btn" onClick={()=>{
+                    if(incrementalLabEnabled){openSettings('cloud','incremental');window.dispatchEvent(new Event('parola-p028-sync'));}
+                    else {setFormatCheckVersion(v=>v+1);cloudBlockedRevision.current=null;window.dispatchEvent(new Event('parola-cloud-queue'));}
+                  }}>Jetzt synchronisieren</button></p>}
                   {cloudEstimate&&syncFormat?.state!=='active'&&<p className="settings-note">Geschätzte verschlüsselte Größe {(cloudEstimate.ciphertextChars/1_000_000).toLocaleString('de-DE',{maximumFractionDigits:2})} MB Base64 ({cloudEstimate.parts} Teile).
                     {!cloudEstimate.fits?' Die Cloud-Grenze ist überschritten.':` Geschätzte Infrastrukturkosten in Frankfurt etwa ${cloudEstimate.monthlyUsd.toLocaleString('de-DE',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4})} pro Monat bei 30 Änderungen und 50 gespeicherten Generationen.`}
                     {' '}Modell ohne Freikontingente, Steuern oder Rabatte. Tatsächliche Kosten können abweichen.</p>}
@@ -1762,6 +1770,7 @@ export default function App() {
                 </>}
               </div>
               {previousBackupAvailable&&<button type="button" className="outline-btn" disabled={cloudBusy} onClick={()=>void undoCloudRestore()}>Vorherigen lokalen Tresor zurückholen</button>}
+              <ExternalAutoBackupPanel backup={externalBackup}/>
               {cloudError&&cloudErrorSection==='backup'&&!restoreCandidate&&<p className="error-box" role="alert">{cloudError}</p>}
             </section></>}
             {tab==='account'&&cloudAccountUid&&<section className="settings-card"><details className="account-danger"><summary>Konto verwalten / löschen</summary>

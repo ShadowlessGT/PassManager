@@ -18,9 +18,15 @@ export function equalBackupValue(a:unknown,b:unknown):boolean {
     keys.every(k=>Object.hasOwn(y,k)&&equalBackupValue(x[k],y[k]));
 }
 export function backupMatches(backup:VaultData,local:VaultData):boolean {
+  // Automatic external backups may contain additional device preferences.
+  // Verify every setting required by the current portable snapshot.
+  const expected=local.backupSettings,actual=backup.backupSettings;
+  const settingsMatch=expected && actual
+    ?Object.keys(expected).every(k=>equalBackupValue((expected as Record<string,unknown>)[k],(actual as Record<string,unknown>)[k]))
+    :equalBackupValue(expected??null,actual??null);
   return !backup.backupWithoutImages && equalBackupValue(backup.entries,local.entries) &&
     equalBackupValue(backup.categories??[],local.categories??[]) &&
-    equalBackupValue(backup.backupSettings??null,local.backupSettings??null);
+    settingsMatch;
 }
 export function ExternalBackupCheck({getLocal,onVerified,onExport}:{
   getLocal:()=>Promise<VaultData>;onVerified:(v:VaultData|null)=>void;onExport?:()=>Promise<boolean|undefined>;

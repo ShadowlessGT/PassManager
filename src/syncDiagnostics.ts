@@ -1,5 +1,10 @@
 export type SyncDiagnosticStep='operation'|'connection'|'marker'|'legacy'|'key'|'local-state'|'sync'|'confirmation';
 const messages:Record<string,string>={
+  SYNC_ID_INVALID:'Einige Eintrags- oder Kategorie-IDs sind für die Cloud ungeeignet. Bitte zuerst eine externe Sicherung prüfen und die IDs reparieren.',
+  SYNC_ID_REFERENCE_AMBIGUOUS:'Kategorie-Verweise sind mehrdeutig oder fehlen. Es wurde nichts geändert.',
+  SYNC_ID_REPAIR_CLOUD_ACTIVE:'Ein vorhandener Cloud- oder Wiederaufnahmestand verhindert eine automatische ID-Reparatur.',
+  SYNC_ID_REPAIR_VERIFY:'Der lokale Inhaltsvergleich wurde nicht bestätigt. Bitte die externe Sicherung aufbewahren.',
+  EXTERNAL_BACKUP_REQUIRED:'Bitte zuerst die vollständige externe Sicherung prüfen.',
   'permission-denied':'Der Server hat den Zugriff abgelehnt. Bitte Kontofreigabe prüfen.',
   'unauthenticated':'Die Kontoanmeldung ist abgelaufen. Bitte erneut anmelden.',
   'unavailable':'Der Cloud-Server ist derzeit nicht erreichbar.',
@@ -23,7 +28,6 @@ const messages:Record<string,string>={
   SYNC_LOCAL_CHANGED:'Der lokale Stand wurde zwischenzeitlich geändert.',
   JOIN_REQUIRES_MATCHING_VAULT:'Lokaler und vorhandener Cloud-Stand müssen zuerst abgeglichen werden.',
   ACCOUNT_CHANGED:'Das angemeldete Konto wurde gewechselt.',
-  SYNC_ID_INVALID:'Ein lokaler Bezeichner ist für die Synchronisierung ungültig.',
   SYNC_ACCESS_REQUIRED:'Die Cloud-Freigabe ist derzeit nicht verfügbar.',
   SYNC_DECRYPT_FAILED:'Die Schlüsselprüfung ist fehlgeschlagen. Bitte das passende Cloud-Passwort prüfen.',
   SYNC_UNEXPECTED:'Synchronisierung nicht bestätigt. Lokale Daten und Sicherungen bleiben erhalten.'

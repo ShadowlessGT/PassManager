@@ -17,5 +17,7 @@ describe('P0.20 cloud status and backup gate',()=>{
     expect(backupMatches(structuredClone(local),local)).toBe(true);
     expect(backupMatches({...local,backupSettings:undefined},local)).toBe(false);
     expect(backupMatches({...local,backupSettings:{...local.backupSettings,appearance:'light'} as VaultData['backupSettings']},local)).toBe(false);
+    const extended={...local,backupSettings:{...local.backupSettings,screenOffLock:true} as VaultData['backupSettings']};
+    expect(backupMatches(extended,local)).toBe(true);
   });
 });
